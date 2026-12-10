@@ -69,3 +69,54 @@ pub const JotParser = struct {
         }
     }
 };
+
+pub const JotParser2 = struct {
+    // allocator: std.mem.Allocator,
+    builder: LambdaBuilder,
+
+    pub fn deinit(self: *const JotParser) void {
+        self.builder.deinit();
+    }
+
+    pub fn parse(self: *JotParser, binaryStr: []const u8) !*LambdaExpression {
+        debugPrintParser("called parse()\n", .{});
+        if (binaryStr.len == 0) {
+            debugPrintParser("len() == 0\n", .{});
+            // []      ->   λx.x
+            // /(1)
+            const expr = try self.builder.expression(.{ .text = "/(1)" });
+            return expr;
+        }
+
+        switch (binaryStr[binaryStr.len - 1]) {
+            '0' => {
+                debugPrintParser("0\n", .{});
+                // [F0]    ->   [F](λx.λy.λz.(xz)(yz))(λx.λy.x)
+                // (( [F] /(/(/( ((3 1) (2 1)) )))) /(/(2)))
+                return try self.builder.apply( //
+                    .{
+                        .expr = try self.builder.apply( //
+                            .{ .expr = try self.parse(binaryStr[0 .. binaryStr.len - 1]) }, //
+                            .{ .text = "/(/(/(((3 1) (2 1)))))" }),
+                    }, //
+                    .{ .text = "/(/(2))" });
+            },
+            '1' => {
+                debugPrintParser("1\n", .{});
+                // [F1]    ->   λx.λy.[F](x y)
+                // /(/( (F (2 1)) ))
+                return try self.builder.lambda(.{
+                    .expr = try self.builder.lambda(.{
+                        .expr = try self.builder.apply( //
+                            .{ .expr = try self.parse(binaryStr[0 .. binaryStr.len - 1]) }, //
+                            .{ .text = "(2 1)" }), //
+                    }),
+                });
+            },
+            else => {
+                debugPrintParser("else?\n", .{});
+                return try self.builder.expression(.{ .text = "/(1)" });
+            }, //nothing i guess
+        }
+    }
+};

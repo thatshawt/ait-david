@@ -2,16 +2,19 @@ const std = @import("std");
 
 const LambdaParser = @import("LambdaParser.zig").LambdaParser;
 const LambdaInterpreter = @import("LambdaInterpreter.zig").LambdaInterpreter;
+const LambdaInterpreter2 = @import("LambdaInterpreter2.zig").Interpreter;
 
 const LambdaBuilder = @import("LambdaBuilder.zig").LambdaBuilder;
 
-const JotParser = @import("JotParser.zig").JotParser;
-const JotParserMake = @import("JotParser.zig").JotParserMake;
+const JotParser = @import("JotParser2.zig").JotParser;
+const JotParserMake = @import("JotParser2.zig").JotParserMake;
 const blcPrintExpression = @import("Blc.zig").blcPrintExpression;
 const loadBlcExpressionToSlice = @import("Blc.zig").loadBlcExpressionToSlice;
 
 const mixedRadixLoadExprToSlice = @import("MixedRadixTerms.zig").mixedRadixLoadExprToSlice;
-const ArithmeticCoder = @import("BigIntArithmeticCoding.zig").BigIntRangeCoder;
+// const ArithmeticCoder = @import("BigIntArithmeticCoding.zig").BigIntRangeCoder;
+const ArithmeticCoder2 = @import("BigIntArithmeticCoding2.zig").BigIntRangeCoder;
+const Clc2 = @import("Clc2.zig");
 
 const BigFloat = @import("BFP").BigFloat(.{ .Significand = f64, .Exponent = i64 });
 const BigIntManaged = std.math.big.int.Managed;
@@ -19,6 +22,9 @@ const BigIntManaged = std.math.big.int.Managed;
 const BFGenetic = @import("BFVectorGeneticEvolution.zig");
 
 const T3 = @This();
+
+const Lambda2 = @import("LambdaInterpreter2.zig");
+const JotParser2 = @import("JotParser2.zig");
 
 const debugPrintON = false;
 fn debugPrint(comptime fmt: []const u8, args: anytype) void {
@@ -230,14 +236,24 @@ pub fn lastIndexSeenForProgramSize(r: *BigIntManaged, size: *const BigIntManaged
 }
 
 pub fn getSize(binarySlice: []const u8, allocator: std.mem.Allocator) !u32 {
-    var jotParser: JotParser = JotParserMake(allocator);
-    defer jotParser.deinit();
+    // var arena: std.heap.ArenaAllocator = .init(allocator);
+    // defer arena.deinit();
+    // errdefer arena.deinit();
+
+    // var interp = try LambdaInterpreter2.init(arena.allocator());
+    // var interp = try LambdaInterpreter2.init(allocator);
+    var interp = try Lambda2.Interpreter.init(allocator);
+    defer interp.deinit();
+    errdefer interp.deinit();
+    // var jotParser: JotParser = JotParserMake(&interp);
+    var jotParser = JotParser2.JotParserMake(&interp);
 
     debugPrint("\t\"{s}\"\n\t=jotParse> ", .{binarySlice});
     const jotExpr = try jotParser.parse(binarySlice);
     if (debugPrintON) jotExpr.traversePrint();
     debugPrint("\n", .{});
-    return jotExpr.size();
+    return interp.getExprSize(jotExpr);
+    // return 85;
 }
 
 pub fn streamBinaryStrsRange(
@@ -270,7 +286,14 @@ pub fn streamBinaryStrsRange(
 
     var onwards = true;
     var percent: u32 = 10;
+
+    // var beforeMilliCount: i64 = 0;
+    // var afterMilliCount: i64 = 0;
+    // const io = globalDebugIo;
+    // var timestamp = std.Io.Clock.now(.awake, io);
+
     while (onwards) {
+        // timestamp = std.Io.Clock.now(.awake, io);
         if (progressPrint and progressI.eql(i)) {
             try progressI.add(&progressI, &r);
             std.debug.print("{d}% reached\n", .{percent});
@@ -282,6 +305,9 @@ pub fn streamBinaryStrsRange(
 
         // std.debug.print("\n{s}", .{binarySlice});
 
+        // beforeMilliCount += timestamp.durationTo(std.Io.Clock.now(.awake, io)).toMilliseconds();
+        // timestamp = std.Io.Clock.now(.awake, io);
+
         try foreach(&i, binarySlice, args);
 
         onwards = switch (i.order(b)) {
@@ -292,7 +318,14 @@ pub fn streamBinaryStrsRange(
         if (onwards) {
             try i.addScalar(&i, 1);
         }
+
+        // afterMilliCount += timestamp.durationTo(std.Io.Clock.now(.awake, io)).toMilliseconds();
     }
+
+    // const beforeTimef: f64 = @floatFromInt(beforeMilliCount);
+    // const afterTimef: f64 = @floatFromInt(afterMilliCount);
+
+    // std.debug.print("beforeTimePercent {}, afterTimePercent {}\n", .{ beforeTimef / (beforeTimef + afterTimef), afterTimef / (beforeTimef + afterTimef) });
 }
 
 pub fn randomBigIntRange(r: *BigIntManaged, a: *const BigIntManaged, b: *const BigIntManaged, rng: *std.Random.DefaultPrng) !void {
@@ -379,7 +412,7 @@ pub const FeistelCipher = struct {
         left: *const BigIntManaged,
         right: *const BigIntManaged,
         randomSeed: u64,
-    ) !void {
+    ) error{OutOfMemory}!void {
         self.allocator = allocator;
 
         // self.rightIndex = try BigIntManaged.cloneWithDifferentAllocator(right.*, allocator);
@@ -397,7 +430,7 @@ pub const FeistelCipher = struct {
         if (self.lastIndex.order(smallThresholdVal) == .lt) {
             self.superSmallMode = true;
 
-            const arraySize: u32 = try self.lastIndex.toInt(u32);
+            const arraySize: u32 = self.lastIndex.toInt(u32) catch unreachable;
 
             self.smallArray = try allocator.alloc(u32, arraySize);
 
@@ -495,6 +528,48 @@ pub const FeistelCipher = struct {
             try r.shiftRight(r, leftoverBits);
         }
         // std.debug.print("u64loads: {}, leftoverBits: {}\n", .{ u64Loads, leftoverBits });
+    }
+
+    ///thx gemini
+    /// Generates a uniformly distributed random BigInt in `[a, b)` and stores it in `r`.
+    /// Requires `a < b` (returns `error.InvalidRange` if `a >= b`).
+    fn getRandomNumBetween(
+        r: *BigIntManaged,
+        a: *const BigIntManaged,
+        b: *const BigIntManaged,
+        rand: std.Random,
+    ) !void {
+        if (a.order(b.*) != .lt) return error.InvalidRange;
+
+        // Calculate range = b - a
+        var range = try BigIntManaged.init(r.allocator);
+        defer range.deinit();
+        try range.sub(b, a);
+
+        // Determine exact bit length of `range` so we only generate the needed limbs
+        const bit_len = range.bitCountAbs();
+        const num_limbs = (bit_len + @bitSizeOf(std.math.big.Limb) - 1) / @bitSizeOf(std.math.big.Limb);
+        const top_bits = bit_len % @bitSizeOf(std.math.big.Limb);
+        const top_mask: std.math.big.Limb = if (top_bits == 0)
+            std.math.maxInt(std.math.big.Limb)
+        else
+            (@as(std.math.big.Limb, 1) << @intCast(top_bits)) - 1;
+
+        try r.ensureCapacity(num_limbs);
+
+        // Rejection sampling: generate random numbers in [0, 2^bit_len) until < range
+        while (true) {
+            for (0..num_limbs) |i| {
+                r.limbs[i] = rand.int(std.math.big.Limb);
+            }
+            r.limbs[num_limbs - 1] &= top_mask;
+            r.setMetadata(true, num_limbs); // true = positive; normalizes leading zero limbs
+
+            if (r.order(range) == .lt) break;
+        }
+
+        // Shift [0, b - a) -> [a, b)
+        try r.add(r, a);
     }
 
     fn round(
@@ -622,16 +697,39 @@ pub fn bigIntPercent(r: *BigIntManaged, bigInt: *const BigIntManaged, precision:
     try r.divFloor(&temp3, &temp1, &temp2);
 }
 
+pub var globalDebugIo: std.Io = undefined;
+
+pub const StreamUniqueReturnErrType = error{ OutOfMemory, Yield, Else };
+
+fn streamUniqueRandomBinaryStrsRangeThreadWrapper(
+    returnError: *?StreamUniqueReturnErrType,
+    allocator: std.mem.Allocator, //
+    a: BigIntManaged,
+    b: BigIntManaged,
+    percentFromRange: f64,
+    randomSeed: u32,
+    comptime foreach: *const fn (*BigIntManaged, []const u8, args: *anyopaque) error{ Yield, Else }!void,
+    args: *anyopaque,
+    progressPrint: bool,
+) void {
+    const result = streamUniqueRandomBinaryStrsRange(allocator, a, b, percentFromRange, randomSeed, foreach, args, progressPrint);
+
+    if (result) {} else |err| {
+        std.debug.print("thread returned with error {}\n", .{err});
+        returnError.* = err;
+    }
+}
+
 pub fn streamUniqueRandomBinaryStrsRange(
     allocator: std.mem.Allocator, //
     a: BigIntManaged,
     b: BigIntManaged,
     percentFromRange: f64,
     randomSeed: u32,
-    comptime foreach: *const fn (*BigIntManaged, []const u8, args: anytype) error{ Yield, Else }!void,
-    args: anytype,
-    progressPrint: bool,
-) !void {
+    comptime foreach: *const fn (*BigIntManaged, []const u8, args: *anyopaque) error{ Yield, Else }!void,
+    args: *anyopaque,
+    _: bool,
+) StreamUniqueReturnErrType!void {
     var fmtBuffer: [1024]u8 = undefined;
 
     var i: BigIntManaged = try a.clone();
@@ -649,7 +747,14 @@ pub fn streamUniqueRandomBinaryStrsRange(
 
     var rng: T3.FeistelCipher = undefined;
     // std.debug.print("before cipher init\n", .{});
+
+    // var debugAlloc: std.heap.DebugAllocator(.{}) = .init;
+    // debugAlloc.backing_allocator = allocator;
+    // defer _ = debugAlloc.deinit();
+    // try rng.init(debugAlloc.allocator(), &a, &b, randomSeed);
+
     try rng.init(allocator, &a, &b, randomSeed);
+
     // std.debug.print("after cipher init\n", .{});
 
     defer {
@@ -662,35 +767,50 @@ pub fn streamUniqueRandomBinaryStrsRange(
     }
 
     // std.debug.print("before progressPrint\n", .{});
-    if (progressPrint) {
-        try progressI.divFloor(&r, &indexCounter, &ten);
-        try r.copy(progressI.toConst());
-    }
+    // if ((progressPrint or true)) {
+    //     try progressI.divFloor(&r, &indexCounter, &ten);
+    //     try r.copy(progressI.toConst());
+    // }
 
     var onwards = true;
-    var percent: u32 = 10;
+    // var percent: u32 = 10;
     // std.debug.print("before onwards while loop\n", .{});
+
+    // var beforeMilliCount: i64 = 0;
+    // var afterMilliCount: i64 = 0;
+    // const io = globalDebugIo;
+    // var timestamp = std.Io.Clock.now(.awake, io);
+
+    // var rand = std.Random.DefaultPrng.init(42);
     while (onwards) {
+        // timestamp = std.Io.Clock.now(.awake, io);
+
         // std.debug.print("before progress print check\n", .{});
-        if (progressPrint and progressI.eql(i)) {
-            // std.debug.print("progress is about to print\n", .{});
-            try progressI.add(&progressI, &r);
-            // std.debug.print("{d}% reached\n", .{percent});
-            percent += 10;
-        }
+        // if ((progressPrint or true) and progressI.eql(i)) {
+        //     // std.debug.print("progress is about to print\n", .{});
+        //     try progressI.add(&progressI, &r);
+        //     std.debug.print("{d}% reached\n", .{percent});
+        //     percent += 10;
+        // }
         @memset(&fmtBuffer, 0);
 
         // std.debug.print("before loading cipher next index\n", .{});
         if (onwards) {
             // std.debug.print("about to load next index\n", .{});
             try indexCounter.addScalar(&indexCounter, -1);
+
             try rng.loadNext(&i);
+            // FeistelCipher.getRandomNumBetween(&i, &a, &b, rand.random()) catch unreachable;
+
             // std.debug.print("after loaded next cipher rng\n", .{});
         }
 
-        const binarySlice = try std.fmt.bufPrint(&fmtBuffer, "{b}", .{i});
+        const binarySlice = std.fmt.bufPrint(&fmtBuffer, "{b}", .{i}) catch return error.Else;
 
         // std.debug.print("trying {s}\n", .{binarySlice});
+
+        // beforeMilliCount += timestamp.durationTo(std.Io.Clock.now(.awake, io)).toMilliseconds();
+        // timestamp = std.Io.Clock.now(.awake, io);
 
         try foreach(&i, binarySlice, args);
 
@@ -700,7 +820,124 @@ pub fn streamUniqueRandomBinaryStrsRange(
             .gt => true,
             .lt => false,
         };
+
+        // afterMilliCount += timestamp.durationTo(std.Io.Clock.now(.awake, io)).toMilliseconds();
     }
+
+    // const beforeTimef: f64 = @floatFromInt(beforeMilliCount);
+    // const afterTimef: f64 = @floatFromInt(afterMilliCount);
+
+    // std.debug.print("beforeTimePercent {}, afterTimePercent {}\n", .{ beforeTimef / (beforeTimef + afterTimef), afterTimef / (beforeTimef + afterTimef) });
+}
+
+fn StreamUniqueBinaryThreadCtx(comptime ArgType: type) type {
+    return struct {
+        thread: std.Thread,
+        args: ArgType,
+        returnErr: ?StreamUniqueReturnErrType,
+        aVar: BigIntManaged,
+        bVar: BigIntManaged,
+    };
+}
+
+pub fn streamUniqueRandomBinaryStrsRangeThreaded(
+    comptime ArgType: type,
+    allocator: std.mem.Allocator, //
+    threadsN: u32,
+    a: BigIntManaged,
+    b: BigIntManaged,
+    percentFromRange: f64,
+    randomSeed: u32,
+    comptime foreach: *const fn (*BigIntManaged, []const u8, args: *anyopaque) error{ Yield, Else }!void,
+    comptime createSpawnedThreadArgs: *const fn (dest: *ArgType, originalArgs: *ArgType) error{OutOfMemory}!void,
+    comptime mergeArgs: *const fn (r: *ArgType, a: *ArgType) error{OutOfMemory}!void,
+    comptime destroyArgs: *const fn (args: *ArgType) void,
+    args: *ArgType,
+    progressPrint: bool,
+) (std.Thread.SpawnError || StreamUniqueReturnErrType)!void {
+    // std.debug.print("starting threading jobs.\n", .{});
+    var ctxs = try allocator.alloc(StreamUniqueBinaryThreadCtx(ArgType), threadsN);
+
+    var temp1 = try BigIntManaged.initSet(allocator, 0);
+    var temp2 = try BigIntManaged.initSet(allocator, 0);
+    var temp3 = try BigIntManaged.initSet(allocator, 0);
+
+    defer {
+        temp1.deinit();
+        temp2.deinit();
+        temp3.deinit();
+        for (0..threadsN) |i| {
+            ctxs[i].aVar.deinit();
+            ctxs[i].bVar.deinit();
+            // destroyArgs(&ctxs[i].args); //cleanup the other arg
+        }
+        allocator.free(ctxs);
+    }
+
+    try temp1.sub(&b, &a);
+    //TODO check to see if temp1 is correct or if we need to do more like check temp2 remainder
+    try temp3.set(threadsN);
+    try temp1.divFloor(&temp2, &temp1, &temp3);
+
+    try temp3.set(0);
+    const hasRemainder: bool = temp2.order(temp3) != .eq;
+
+    try temp3.copy(a.toConst());
+
+    for (0..threadsN) |i| {
+        ctxs[i].aVar = try BigIntManaged.init(allocator);
+        ctxs[i].bVar = try BigIntManaged.init(allocator);
+
+        var aVar = &ctxs[i].aVar;
+        var bVar = &ctxs[i].bVar;
+
+        try aVar.copy(temp3.toConst());
+        try temp3.add(&temp3, &temp1);
+        try bVar.copy(temp3.toConst());
+
+        if (i == threadsN - 1 and hasRemainder) {
+            try bVar.add(bVar, &temp2); // add remainder to last thread
+        }
+    }
+
+    // 1. Spawn the threads
+    for (0..threadsN) |i| {
+        const t = &ctxs[i].thread;
+        try createSpawnedThreadArgs(&ctxs[i].args, args);
+        // std.debug.print("spawning thread with range {d},{d}.\n", .{ ctxs[i].aVar, ctxs[i].bVar });
+        ctxs[i].returnErr = null;
+        t.* = try std.Thread.spawn(.{}, streamUniqueRandomBinaryStrsRangeThreadWrapper, .{ &ctxs[i].returnErr, allocator, ctxs[i].aVar, ctxs[i].bVar, percentFromRange, randomSeed, foreach, &ctxs[i].args, progressPrint });
+        // streamUniqueRandomBinaryStrsRangeThreadWrapper(&ctxs[i].returnErr, allocator, ctxs[i].aVar, ctxs[i].bVar, percentFromRange, randomSeed, foreach, ctxs[i].args, progressPrint);
+    }
+
+    // 2. Block the main thread until every worker finishes
+    for (ctxs) |ctx| {
+        ctx.thread.join();
+    }
+
+    // merge/clean all args into the 1st one
+    // std.debug.print("merging all args into 1st args.\n", .{});
+    for (1..threadsN) |i| {
+        const tArgs = &ctxs[i].args;
+        try mergeArgs(&ctxs[0].args, tArgs); // merge into 1st arg
+        destroyArgs(tArgs); // destroy the other arg
+    }
+
+    // std.debug.print("merging into main args.\n", .{});
+    //merge/clean 1st arg into the main args
+    try mergeArgs(args, &ctxs[0].args); // merge into 1st arg
+    destroyArgs(&ctxs[0].args); // destroy the other arg
+
+    // std.debug.print("checking for errors\n", .{});
+    //check for errors i guess
+    for (ctxs) |ctx| {
+        if (ctx.returnErr) |err| {
+            // std.debug.print("returning error.\n", .{});
+            return err;
+        }
+    }
+
+    // std.debug.print("done.\n", .{});
 }
 
 // const exp6HashmapKey = struct {
@@ -717,6 +954,7 @@ const exp6SizeTypeHashmap = std.AutoHashMap(SizeTypeDivTen, *exp6SizeTypeSubHash
 const exp6StepModeArgs = struct {
     const Self = @This();
 
+    allocator: std.mem.Allocator,
     hashmap: *exp6StepsHashmapType,
     totalsHashmap: *exp6StepsHashmapType, // size -> <steps -> total>
     haltedStepHashmap: *std.AutoHashMap(u32, u32),
@@ -724,14 +962,120 @@ const exp6StepModeArgs = struct {
     // this is currently not used
     sizeTypedHashmap: *exp6SizeTypeHashmap, // sizeType -> (size->haltingStep)
 
+    pub fn init(allocator: std.mem.Allocator) error{OutOfMemory}!Self {
+        // std.debug.print("init step args\n", .{});
+        const hashmap = try allocator.create(exp6StepsHashmapType);
+        errdefer {
+            std.debug.print("error destroying hashmap\n", .{});
+            allocator.destroy(hashmap);
+        }
+
+        const totalsHashmap = try allocator.create(exp6StepsHashmapType);
+        errdefer allocator.destroy(totalsHashmap);
+
+        const haltedStepHashmap = try allocator.create(std.AutoHashMap(u32, u32));
+        errdefer allocator.destroy(haltedStepHashmap);
+
+        const sizeTypedHashmap = try allocator.create(exp6SizeTypeHashmap);
+        errdefer allocator.destroy(sizeTypedHashmap);
+
+        hashmap.* = exp6StepsHashmapType.init(allocator);
+        totalsHashmap.* = exp6StepsHashmapType.init(allocator);
+        haltedStepHashmap.* = std.AutoHashMap(u32, u32).init(allocator);
+        sizeTypedHashmap.* = exp6SizeTypeHashmap.init(allocator);
+
+        return .{
+            .allocator = allocator,
+            .hashmap = hashmap,
+            .totalsHashmap = totalsHashmap,
+            .haltedStepHashmap = haltedStepHashmap,
+            .sizeTypedHashmap = sizeTypedHashmap,
+        };
+    }
+
+    pub fn deinit(self: *Self) void {
+        // std.debug.print("deinit step args\n", .{});
+        var it = self.hashmap.iterator();
+        while (it.next()) |entry| entry.value_ptr.deinit();
+
+        it = self.totalsHashmap.iterator();
+        while (it.next()) |entry| entry.value_ptr.deinit();
+
+        var it2 = self.sizeTypedHashmap.iterator();
+        while (it2.next()) |entry| entry.value_ptr.*.deinit();
+
+        self.hashmap.deinit();
+        self.totalsHashmap.deinit();
+        self.haltedStepHashmap.deinit();
+        self.sizeTypedHashmap.deinit();
+
+        self.allocator.destroy(self.hashmap);
+        self.allocator.destroy(self.totalsHashmap);
+        self.allocator.destroy(self.haltedStepHashmap);
+        self.allocator.destroy(self.sizeTypedHashmap);
+    }
+
+    pub fn cloneHashmapInto(self: *Self, hashmapInput: *exp6StepsHashmapType) error{OutOfMemory}!void {
+        var it = self.hashmap.iterator();
+        while (it.next()) |entry| {
+            const result = try hashmapInput.getOrPut(entry.key_ptr.*);
+
+            if (!result.found_existing) {
+                result.value_ptr.* = exp6stepHaltedHashmapType.init(hashmapInput.allocator);
+            }
+
+            var it2 = entry.value_ptr.*.iterator();
+            while (it2.next()) |entry2| {
+                const result2 = try result.value_ptr.*.getOrPut(entry2.key_ptr.*);
+                if (result2.found_existing) {
+                    result2.value_ptr.* += entry2.value_ptr.*;
+                } else {
+                    result2.value_ptr.* = entry2.value_ptr.*;
+                }
+            }
+        }
+    }
+
+    pub fn cloneTotalsHashmapInto(self: *Self, totalMapInput: *exp6StepsHashmapType) error{OutOfMemory}!void {
+        var it = self.totalsHashmap.iterator();
+        while (it.next()) |entry| {
+            const result = try totalMapInput.getOrPut(entry.key_ptr.*);
+
+            if (!result.found_existing) {
+                result.value_ptr.* = exp6stepHaltedHashmapType.init(totalMapInput.allocator);
+            }
+
+            var it2 = entry.value_ptr.*.iterator();
+            while (it2.next()) |entry2| {
+                const result2 = try result.value_ptr.*.getOrPut(entry2.key_ptr.*);
+                if (result2.found_existing) {
+                    result2.value_ptr.* += entry2.value_ptr.*;
+                } else {
+                    result2.value_ptr.* = entry2.value_ptr.*;
+                }
+            }
+        }
+    }
+
+    pub fn cloneHaltedStepHashmapInto(self: *Self, haltedStepInput: *std.AutoHashMap(u32, u32)) error{OutOfMemory}!void {
+        var it = self.haltedStepHashmap.iterator();
+        while (it.next()) |entry| {
+            const result = try haltedStepInput.getOrPut(entry.key_ptr.*);
+            if (result.found_existing) {
+                result.value_ptr.* += entry.value_ptr.*;
+            } else {
+                result.value_ptr.* = entry.value_ptr.*;
+            }
+        }
+    }
+
     fn doIfHalted(
         stepsArgs: *const Self, //
         // modeArgs: exp6modeArgs,
         size: u32,
         traverses: u32,
-        allocator: std.mem.Allocator,
+        _: std.mem.Allocator,
     ) !void {
-        // modeArgs.haltedStepHashmap.put(size, traverses) catch return error.Else;
         stepsArgs.haltedStepHashmap.put(size, traverses) catch return error.Else;
 
         // const sizeTypeDivTenMaybe = sizeGetTypeDivTen(size);
@@ -752,7 +1096,7 @@ const exp6StepModeArgs = struct {
 
         const thing = stepsArgs.hashmap.getOrPut(size) catch return error.Else;
         if (!thing.found_existing) {
-            thing.value_ptr.* = exp6stepHaltedHashmapType.init(allocator);
+            thing.value_ptr.* = exp6stepHaltedHashmapType.init(stepsArgs.allocator);
         }
 
         const haltedCountRes = thing.value_ptr.*.getOrPut(traverses) catch return error.Else;
@@ -767,11 +1111,11 @@ const exp6StepModeArgs = struct {
         stepsArgs: *const Self, //
         size: u32,
         traverses: u32,
-        allocator: std.mem.Allocator,
+        _: std.mem.Allocator,
     ) !void {
         const thing = stepsArgs.totalsHashmap.getOrPut(size) catch return error.Else;
         if (!thing.found_existing) {
-            thing.value_ptr.* = exp6stepHaltedHashmapType.init(allocator);
+            thing.value_ptr.* = exp6stepHaltedHashmapType.init(stepsArgs.allocator);
         }
 
         const totalRes = thing.value_ptr.*.getOrPut(traverses) catch return error.Else;
@@ -791,41 +1135,104 @@ const exp6memCountHashmap = std.AutoHashMap(u32, exp6StepAndMemCountHashmap);
 const exp6MemoryModeArgs = struct {
     const Self = @This();
 
+    allocator: std.mem.Allocator,
+
     countHashmap: *exp6memCountHashmap,
     totalsHashmap: *exp6memCountHashmap,
     // haltedMemHashmap: void,
+
+    pub fn init(allocator: std.mem.Allocator) error{OutOfMemory}!Self {
+        // std.debug.print("init memargs\n", .{});
+
+        var countHashmap = try allocator.create(exp6memCountHashmap);
+        errdefer countHashmap.deinit();
+
+        var totalsHashmap = try allocator.create(exp6memCountHashmap);
+        errdefer totalsHashmap.deinit();
+
+        countHashmap.* = exp6memCountHashmap.init(allocator);
+        totalsHashmap.* = exp6memCountHashmap.init(allocator);
+
+        const result: Self = .{
+            .allocator = allocator, //
+            .countHashmap = countHashmap,
+            .totalsHashmap = totalsHashmap,
+        };
+        return result;
+    }
+
+    pub fn deinit(self: *Self) void {
+        // std.debug.print("deinit memargs\n", .{});
+
+        var it = self.countHashmap.iterator();
+        while (it.next()) |entry| entry.value_ptr.deinit();
+
+        it = self.totalsHashmap.iterator();
+        while (it.next()) |entry| entry.value_ptr.deinit();
+
+        self.countHashmap.deinit();
+        self.totalsHashmap.deinit();
+
+        self.allocator.destroy(self.countHashmap);
+        self.allocator.destroy(self.totalsHashmap);
+    }
+
+    pub fn cloneHashmapInto(self: *Self, hashmapInput: *exp6memCountHashmap) error{OutOfMemory}!void {
+        var it = self.countHashmap.iterator();
+        while (it.next()) |entry| {
+            const result = try hashmapInput.getOrPut(entry.key_ptr.*);
+
+            if (!result.found_existing) {
+                result.value_ptr.* = exp6StepAndMemCountHashmap.init(hashmapInput.allocator);
+            }
+
+            var it2 = entry.value_ptr.iterator();
+            while (it2.next()) |entry2| {
+                const result2 = try result.value_ptr.*.getOrPut(entry2.key_ptr.*);
+                if (result2.found_existing) {
+                    result2.value_ptr.* += entry2.value_ptr.*;
+                } else {
+                    result2.value_ptr.* = entry2.value_ptr.*;
+                }
+            }
+        }
+    }
+
+    pub fn cloneTotalsHashmapInto(self: *Self, totalMapInput: *exp6memCountHashmap) error{OutOfMemory}!void {
+        var it = self.totalsHashmap.iterator();
+        while (it.next()) |entry| {
+            const result = try totalMapInput.getOrPut(entry.key_ptr.*);
+
+            if (!result.found_existing) {
+                result.value_ptr.* = exp6StepAndMemCountHashmap.init(totalMapInput.allocator);
+            }
+
+            var it2 = entry.value_ptr.iterator();
+            while (it2.next()) |entry2| {
+                const result2 = try result.value_ptr.*.getOrPut(entry2.key_ptr.*);
+                if (result2.found_existing) {
+                    result2.value_ptr.* += entry2.value_ptr.*;
+                } else {
+                    result2.value_ptr.* = entry2.value_ptr.*;
+                }
+            }
+        }
+    }
 
     fn doIfHalted(
         memArgs: *const Self, //
         size: u32,
         traverses: u32,
         chosenMem: u32,
-        allocator: std.mem.Allocator,
+        _: std.mem.Allocator,
     ) !void {
-        // modeArgs.haltedStepHashmap.put(size, traverses) catch return error.Else;
-        // stepsArgs.haltedStepHashmap.put(size, traverses) catch return error.Else;
-        // const sizeTypeDivTenMaybe = sizeGetTypeDivTen(size);
-        // if (sizeTypeDivTenMaybe) |sizeTypeDivTen| {
-        //     const sizeTypedHashmapMaybe = memArgs.sizeTypedHashmap.get(sizeTypeDivTen);
-        //     if (sizeTypedHashmapMaybe) |sizeTypedHashmap| {
-        //         sizeTypedHashmap.put(size, traverses) catch return error.Else;
-        //     } else {
-        //         const sizeTypedHashmap = memArgs.allocator.create(exp6SizeTypeSubHashmap) catch return error.Else;
-        //         sizeTypedHashmap.* = exp6SizeTypeSubHashmap.init(memArgs.allocator);
-
-        //         memArgs.sizeTypedHashmap.put(sizeTypeDivTen, sizeTypedHashmap) catch return error.Else;
-
-        //         sizeTypedHashmap.put(size, traverses) catch return error.Else;
-        //     }
-        // }
-
         const thing = memArgs.countHashmap.getOrPut(size) catch return error.Else;
         if (!thing.found_existing) {
-            thing.value_ptr.* = exp6StepAndMemCountHashmap.init(allocator);
+            thing.value_ptr.* = exp6StepAndMemCountHashmap.init(memArgs.allocator);
         }
 
         const stepAndMemKey: StepAndMem = .{ .step = traverses, .mem = chosenMem };
-        const haltedCountRes = thing.value_ptr.*.getOrPut(stepAndMemKey) catch return error.Else;
+        const haltedCountRes = thing.value_ptr.getOrPut(stepAndMemKey) catch return error.Else;
         if (haltedCountRes.found_existing) {
             haltedCountRes.value_ptr.* += 1;
         } else {
@@ -838,15 +1245,15 @@ const exp6MemoryModeArgs = struct {
         size: u32,
         traverses: u32,
         chosenMem: u32,
-        allocator: std.mem.Allocator,
+        _: std.mem.Allocator,
     ) !void {
         const thing = memArgs.totalsHashmap.getOrPut(size) catch return error.Else;
         if (!thing.found_existing) {
-            thing.value_ptr.* = exp6StepAndMemCountHashmap.init(allocator);
+            thing.value_ptr.* = exp6StepAndMemCountHashmap.init(memArgs.allocator);
         }
 
         const stepAndMemKey: StepAndMem = .{ .step = traverses, .mem = chosenMem };
-        const totalRes = thing.value_ptr.*.getOrPut(stepAndMemKey) catch return error.Else;
+        const totalRes = thing.value_ptr.getOrPut(stepAndMemKey) catch return error.Else;
         if (totalRes.found_existing) {
             totalRes.value_ptr.* += 1;
         } else {
@@ -881,8 +1288,12 @@ const exp6RandomArgs = struct {
     }
 };
 const exp6args = struct {
+    const Self = @This();
+
     allocator: std.mem.Allocator, //
     interpreterAllocator: *std.heap.FixedBufferAllocator,
+    // interpBuffPtr: *[]u8 = undefined,
+    // debugInterpAlloc: ?std.heap.DebugAllocator(),
 
     chosenMemory: u32,
     chosenSize: ?u32,
@@ -892,51 +1303,139 @@ const exp6args = struct {
     randomArgs: ?exp6RandomArgs,
 
     modeArgs: exp6modeArgs,
+
+    // comptime createSpawnedThreadArgs: *const fn (originalArgs: ArgType) ArgType,
+    pub fn createSpawnedThreadArgs(dest: *Self, orig: *Self) error{OutOfMemory}!void {
+        const newInterpBuffer = try std.heap.page_allocator.alloc(u8, orig.interpreterAllocator.buffer.len);
+        const newInterpAlloc = try orig.allocator.create(std.heap.FixedBufferAllocator);
+        newInterpAlloc.* = std.heap.FixedBufferAllocator.init(newInterpBuffer);
+
+        // const interpBuffPtr = try orig.allocator.create([]u8);
+        // interpBuffPtr = newInterpBuffer;
+
+        //duplicate randomargs
+        const randomArgs: ?exp6RandomArgs = if (orig.randomArgs) |origRargs| blk: {
+            const prng = try orig.allocator.create(std.Random.DefaultPrng);
+            prng.* = origRargs.prng.*;
+
+            const value: exp6RandomArgs = .{
+                .percentIgnore = origRargs.percentIgnore,
+                .sizeStartIgnore = origRargs.sizeStartIgnore,
+                .prng = prng,
+            };
+
+            break :blk value;
+        } else null;
+
+        const modeArgs: exp6modeArgs = switch (orig.modeArgs) {
+            .onlySteps => .{ .onlySteps = .{ .args = try exp6StepModeArgs.init(orig.allocator) } },
+            .stepsAndMemory => .{ .stepsAndMemory = .{ .args = try exp6MemoryModeArgs.init(orig.allocator) } },
+        };
+
+        // var debugInterpAlloc: std.heap.DebugAllocator() = .init;
+        // debugInterpAlloc.backing_allocator = newInterpAlloc.allocator();
+
+        dest.* = .{
+            .allocator = orig.allocator, //
+            .interpreterAllocator = newInterpAlloc,
+            // .debugInterpAlloc = debugInterpAlloc,
+            .chosenMemory = orig.chosenMemory,
+            .chosenSize = orig.chosenSize,
+            .chosenSteps = orig.chosenSteps,
+            .yieldOnFirstHalt = orig.yieldOnFirstHalt,
+            .randomArgs = randomArgs,
+            .modeArgs = modeArgs,
+            // .interpBuffPtr = interpBuffPtr,
+        };
+    }
+
+    // comptime destroyArgs: *const fn (args: *ArgType) void,
+    pub fn destroyThreadedArgs(orig: *Self) void {
+        switch (orig.modeArgs) {
+            .onlySteps => orig.modeArgs.onlySteps.args.deinit(),
+            .stepsAndMemory => orig.modeArgs.stepsAndMemory.args.deinit(),
+        }
+
+        // if (orig.randomArgs) |rargs| {
+        //     orig.allocator.destroy(rargs.prng);
+        // }
+
+        // orig.interpreterAllocator.
+        std.heap.page_allocator.free(orig.interpreterAllocator.buffer);
+        orig.allocator.destroy(orig.interpreterAllocator);
+    }
+
+    // comptime mergeArgs: *const fn (r: *ArgType, a: *ArgType) void,
+    pub fn mergeArgs(r: *Self, a: *Self) error{OutOfMemory}!void {
+        switch (a.modeArgs) {
+            .onlySteps => {
+                try a.modeArgs.onlySteps.args.cloneHashmapInto(r.modeArgs.onlySteps.args.hashmap);
+                try a.modeArgs.onlySteps.args.cloneTotalsHashmapInto(r.modeArgs.onlySteps.args.totalsHashmap);
+                try a.modeArgs.onlySteps.args.cloneHaltedStepHashmapInto(r.modeArgs.onlySteps.args.haltedStepHashmap);
+            },
+            .stepsAndMemory => {
+                try a.modeArgs.stepsAndMemory.args.cloneHashmapInto(r.modeArgs.stepsAndMemory.args.countHashmap);
+                try a.modeArgs.stepsAndMemory.args.cloneTotalsHashmapInto(r.modeArgs.stepsAndMemory.args.totalsHashmap);
+                // a.modeArgs.stepsAndMemory.args.cloneHaltedStepHashmapInto(r.modeArgs.onlySteps.args.haltedStepHashmap);
+            },
+        }
+    }
 };
-fn exp6(_: *BigIntManaged, input: []const u8, argz: anytype) error{ Yield, Else }!void {
-    const args: exp6args = argz;
-
-    const size = getSize(input, args.allocator) catch return error.Else;
-
-    if (args.chosenSize) |chosenSize| if (size != chosenSize) {
-        // std.debug.print("sizes different? {} vs {}\n", .{ size, chosenSize });
-        return;
-    };
-
-    // std.debug.print("computing a size {}\n", .{size});
-
-    if (args.randomArgs) |rArgs| if (rArgs.shouldReturn(size)) return;
+fn exp6(_: *BigIntManaged, input: []const u8, argz: *anyopaque) error{ Yield, Else }!void {
+    const args: *exp6args = @ptrCast(@alignCast(argz));
 
     args.interpreterAllocator.reset();
-    // var t3Arena = std.heap.ArenaAllocator.init(args.allocator);
-    // defer t3Arena.deinit();
 
-    const traverses = args.chosenSteps;
+    //debug
+    // var debugAlloc: std.heap.DebugAllocator(.{}) = .init;
+    // debugAlloc.backing_allocator = args.allocator;
+    // defer _ = debugAlloc.deinit();
+    // const size = getSize(input, debugAlloc.allocator()) catch return error.Else;
 
-    // std.debug.print("before computation.\n", .{});
-    // for (1..args.maxSteps) |traverses| {
-    const machineResult = cacaHalted(input, traverses, args.interpreterAllocator.allocator());
+    const interpAlloc = args.interpreterAllocator.allocator();
 
-    // std.debug.print("after computation.\n", .{});
+    //normal
+    const sizeResult = getSize(input, interpAlloc);
 
-    const halted = if (machineResult) |didItHalt|
-        didItHalt
+    const sizeM: ?u32 = if (sizeResult) |size|
+        size
     else |err| if (err == error.OutOfMemory) oom: {
-        // std.debug.print("ran out of memory!\n", .{});
-        break :oom false;
+        // std.debug.print("getSize ran out of memory!\n", .{});
+        break :oom null;
     } else {
         std.debug.print("else!\n", .{});
         return error.Else;
     };
 
-    // if it halted, store some data about it
-    if (halted) {
+    const traverses = args.chosenSteps;
+
+    // const halted =
+    if (sizeM) |size|
+    // blk:
+    {
+        if (args.chosenSize) |chosenSize|
+            if (size != chosenSize)
+                return;
+
+        if (args.randomArgs) |rArgs| if (rArgs.shouldReturn(size)) return;
+
+        const machineResult = cacaHalted(input, traverses, interpAlloc);
+
+        const haltedYea = if (machineResult) |didItHalt|
+            didItHalt
+        else |err| if (err == error.OutOfMemory) oom: {
+            std.debug.print("cacaHalted ran out of memory!\n", .{});
+            break :oom false;
+        } else {
+            std.debug.print("else!\n", .{});
+            return error.Else;
+        };
+
         // std.debug.print("halted, doing stuff\n", .{});
         // std.debug.print("halted!\n", .{});
-        switch (args.modeArgs) {
+        if (haltedYea) switch (args.modeArgs) {
             .onlySteps => |stepArgsOuter| {
                 const stepArgs = stepArgsOuter.args;
-
                 try stepArgs.doIfHalted(size, traverses, args.allocator);
             },
             .stepsAndMemory => |memOuterArgs| {
@@ -945,44 +1444,42 @@ fn exp6(_: *BigIntManaged, input: []const u8, argz: anytype) error{ Yield, Else 
                 try memArgs.doIfHalted(size, traverses, args.chosenMemory, args.allocator);
                 // std.debug.print("after if halted\n", .{});
             },
-            // .stepsAndMemory => |stepMemOuterArgs| {
-            //     const stepArgs = stepMemOuterArgs.stepArgs;
-            //     const memArgs = stepMemOuterArgs.memArgs;
+        } else {}
 
-            //     stepArgs.doIfHalted(size, traverses);
-            //     memArgs.doIfHalted();
-            // },
+        switch (args.modeArgs) {
+            .onlySteps => |stepArgsOuter| {
+                const stepArgs = stepArgsOuter.args;
+
+                try stepArgs.doAfterHalting(size, traverses, args.allocator);
+            },
+            .stepsAndMemory => |memOuterArgs| {
+                const memArgs = memOuterArgs.args;
+
+                try memArgs.doAfterHalting(size, traverses, args.chosenMemory, args.allocator);
+            },
         }
-    } else {
-        // std.debug.print("did not halt.\n", .{});
+
+        if (haltedYea and args.yieldOnFirstHalt) return error.Yield;
+
+        // break :blk haltedYea;
     }
 
-    switch (args.modeArgs) {
-        .onlySteps => |stepArgsOuter| {
-            const stepArgs = stepArgsOuter.args;
+    // const size = getSize(input, args.allocator) catch return error.Else;
 
-            // std.debug.print("before onlySteps after halting\n", .{});
-            try stepArgs.doAfterHalting(size, traverses, args.allocator);
-            // std.debug.print("after onlySteps after halting\n", .{});
-        },
-        .stepsAndMemory => |memOuterArgs| {
-            const memArgs = memOuterArgs.args;
+    //normal
 
-            // std.debug.print("before memAndStep after halting\n", .{});
-            try memArgs.doAfterHalting(size, traverses, args.chosenMemory, args.allocator);
-            // std.debug.print("after memAndStep after halting\n", .{});
-        },
-        // .stepsAndMemory => |stepMemOuterArgs| {
-        //     const stepArgs = stepMemOuterArgs.stepArgs;
-        //     const memArgs = stepMemOuterArgs.memArgs;
+    // const machineResult: error{OutOfMemory}!bool = false;
 
-        //     stepArgs.doAfterHalting(size, traverses);
-        //     memArgs.doAfterHalting();
-        // },
-    }
+    //debug
+    // var debugAlloc: std.heap.DebugAllocator(.{}) = .init;
+    // debugAlloc.backing_allocator = args.interpreterAllocator.allocator();
+    // defer _ = debugAlloc.deinit();
+    // const machineResult = cacaHalted(input, traverses, debugAlloc.allocator());
+
+    // std.debug.print("after computation.\n", .{});
 
     // const haltedStepMaybe = args.haltedStepHashmap.get(size);
-    if (halted and args.yieldOnFirstHalt) return error.Yield;
+
     // }
 }
 
@@ -1005,8 +1502,8 @@ pub fn binarySearchFirstHaltingStepForSize(
     // interpreterAllocator: *std.heap.FixedBufferAllocator,
     percentIgnoreInput: f64, // percent of machines to skip over/ignore
     randomSeed: u32, //  for reproducability
-    hashmapInput: ?*exp6StepsHashmapType,
-    totalsMapInput: ?*exp6StepsHashmapType,
+    hashmapInputM: ?*exp6StepsHashmapType,
+    totalsMapInputM: ?*exp6StepsHashmapType,
 ) !?u32 {
     const percentIgnore = if (sizez < minSizeForIgnore) 0.0 else percentIgnoreInput;
     if (cacheMaybe) |cache| {
@@ -1069,12 +1566,15 @@ pub fn binarySearchFirstHaltingStepForSize(
 
             // var prng: std.Random.DefaultPrng = .init(randomSeed orelse 42);
 
-            const modeArgs: exp6modeArgs = .{ .onlySteps = .{ .args = .{
-                .hashmap = if (hashmapInput) |the| the else &hashmapInternal,
-                .totalsHashmap = if (totalsMapInput) |the| the else &totalsMapInternal,
-                .haltedStepHashmap = &haltedStepHashmap,
-                .sizeTypedHashmap = &sizeTypedHashmap,
-            } } };
+            // const modeArgs: exp6modeArgs = .{ .onlySteps = .{ .args = .{
+            //     .hashmap = if (hashmapInput) |the| the else &hashmapInternal,
+            //     .totalsHashmap = if (totalsMapInput) |the| the else &totalsMapInternal,
+            //     .haltedStepHashmap = &haltedStepHashmap,
+            //     .sizeTypedHashmap = &sizeTypedHashmap,
+            // } } };
+
+            const stepArgs = try exp6StepModeArgs.init(allocator);
+            defer stepArgs.deinit();
 
             const args: exp6args = .{
                 .allocator = allocator, //
@@ -1086,7 +1586,7 @@ pub fn binarySearchFirstHaltingStepForSize(
 
                 // .haltedStepHashmap = &haltedStepHashmap,
 
-                .modeArgs = modeArgs,
+                .modeArgs = .{ .onlySteps = .{ .args = stepArgs } },
 
                 // .randomArgs = if (percentIgnore != null) .{
                 //     .prng = &prng,
@@ -1097,11 +1597,22 @@ pub fn binarySearchFirstHaltingStepForSize(
             };
             // std.debug.print("before machines thing\n", .{});
             // args.percentIgnore = 0.0;
+            // if(thread)
             streamUniqueRandomBinaryStrsRange(allocator, first, last, 1.0 - percentIgnore, randomSeed, &exp6, args, true) catch |err| {
                 if (err == error.Else) {
                     return err;
                 }
             };
+
+            //duplicate into hashmap inputs if they exist
+            if (hashmapInputM) |hashmapInput| {
+                stepArgs.cloneHashmapInto(hashmapInput);
+            }
+
+            if (totalsMapInputM) |totalsMapInput| {
+                stepArgs.cloneTotalsHashmapInto(totalsMapInput);
+            }
+
             // std.debug.print("after machines thing\n", .{});
             // streamBinaryStrsRange(first, last, &exp6, args, false) catch |err| {
             //     if (err == error.Else) {
@@ -1166,9 +1677,10 @@ pub fn sampledBinarySearchNPercentHaltingStepForSize(
     // interpreterAllocator: *std.heap.FixedBufferAllocator,
     percentIgnoreInput: f64, // percent chance to ignore a machine, e.g 0.95 to ignore ~95% of machines
     randomSeed: u32, //  for reproducability
-    hashmapInput: ?*exp6StepsHashmapType,
-    totalsMapInput: ?*exp6StepsHashmapType,
-) !?u32 {
+    hashmapInputM: ?*exp6StepsHashmapType,
+    totalsMapInputM: ?*exp6StepsHashmapType,
+    threadsM: ?u32,
+) (std.Thread.SpawnError || StreamUniqueReturnErrType)!?u32 {
     const percentIgnore = if (sizez < minSizeForIgnore) 0.0 else percentIgnoreInput;
     if (cacheMaybe) |cache| {
         const cachedRes = cache.get(sizez);
@@ -1206,14 +1718,16 @@ pub fn sampledBinarySearchNPercentHaltingStepForSize(
     try size.set(chosenSize);
 
     // this only succeeds if the size "exists" because not all numbers correspond to a size
-    const indicesSuceed = try firstIndexSeenForProgramSize(&first, &size, allocator) and try lastIndexSeenForProgramSize(&last, &size, allocator);
+    const indicesSuceed = (firstIndexSeenForProgramSize(&first, &size, allocator) catch return error.Else) and (lastIndexSeenForProgramSize(&last, &size, allocator) catch return error.Else);
+
+    // std.debug.print("");
 
     try last.addScalar(&last, 1);
 
     if (indicesSuceed) {
-        // std.debug.print("trying size {} -> first {d}, last {d}\n", .{ chosenSize, first, last });
+        std.debug.print("trying size {} -> first {d}, last {d}\n", .{ chosenSize, first, last });
 
-        var currentStep: u32 = 20;
+        var currentStep: u32 = 1;
 
         // dont think this is a good idea
         // if (percentIgnore == null and sizez >= minSizeForGuessing) {
@@ -1229,6 +1743,7 @@ pub fn sampledBinarySearchNPercentHaltingStepForSize(
 
         const interprerBuffer = try allocator.alloc(u8, interpreterMemoryBytes);
         defer allocator.free(interprerBuffer);
+
         var interpreterAllocator = std.heap.FixedBufferAllocator.init(interprerBuffer);
 
         var start: u32 = currentStep;
@@ -1241,18 +1756,16 @@ pub fn sampledBinarySearchNPercentHaltingStepForSize(
         while (findingNonZeroStep) {
             binarySearchDebugPrint("N% halting: size {}, trying {} steps, S {}, M {}, E {}\n", .{ chosenSize, currentStep, start, middle, end });
 
+            // if (currentStep == 8) return 8;
+
             // var prng: std.Random.DefaultPrng = .init(randomSeed orelse 42);
 
             // const interprerBuffer = try allocator.alloc(u8, interpBytesAmount);
             // defer allocator.free(interprerBuffer);
             // var interpreterAllocator = std.heap.FixedBufferAllocator.init(interprerBuffer);
 
-            const modeArgs: exp6modeArgs = .{ .onlySteps = .{ .args = .{
-                .hashmap = if (hashmapInput) |the| the else &hashmapInternal,
-                .totalsHashmap = if (totalsMapInput) |the| the else &totalsMapInternal,
-                .haltedStepHashmap = &haltedStepHashmap,
-                .sizeTypedHashmap = &sizeTypedHashmap,
-            } } };
+            var stepArgs = try exp6StepModeArgs.init(allocator);
+            defer stepArgs.deinit();
 
             // const randomArgs: exp6RandomArgs = .{
             //     .prng = if (percentIgnore != null) &prng else null,
@@ -1263,13 +1776,14 @@ pub fn sampledBinarySearchNPercentHaltingStepForSize(
             var args: exp6args = .{
                 .allocator = allocator, //
                 .interpreterAllocator = &interpreterAllocator,
+                // .debugInterpAlloc = debugInterpAlloc,
                 .chosenSize = chosenSize,
                 .chosenSteps = currentStep,
                 .chosenMemory = interpreterMemoryBytes,
 
                 // .haltedStepHashmap = &haltedStepHashmap,
 
-                .modeArgs = modeArgs,
+                .modeArgs = .{ .onlySteps = .{ .args = stepArgs } },
                 // .randomArgs = if (percentIgnore != null) .{
                 //     .prng = &prng,
                 //     .percentIgnore = percentIgnore,
@@ -1278,11 +1792,83 @@ pub fn sampledBinarySearchNPercentHaltingStepForSize(
                 .randomArgs = null,
             };
             // args.percentIgnore = 0.0;
-            streamUniqueRandomBinaryStrsRange(allocator, first, last, 1.0 - percentIgnore, randomSeed, &exp6, args, false) catch |err| {
-                if (err == error.Else) {
-                    return err;
-                }
-            };
+            if (threadsM) |threads| {
+                // streamUniqueRandomBinaryStrsRangeThreaded(allocator, first, last, 1.0 - percentIgnore, randomSeed, &exp6, args, false) catch |err| {
+                // if (err == error.Else) {
+                //     return err;
+                // }};
+                try streamUniqueRandomBinaryStrsRangeThreaded(exp6args, //
+                    allocator, //
+                    threads, //
+                    first, //
+                    last, //
+                    1.0 - percentIgnore, //
+                    randomSeed, //
+                    exp6, //
+                    exp6args.createSpawnedThreadArgs, //
+                    exp6args.mergeArgs, //
+                    exp6args.destroyThreadedArgs, //
+                    &args, //
+                    true);
+                // catch |err| {
+                // if (err == error.Else) {
+                //     return err;
+                // } else {
+                //     return err;
+                // }
+                // };
+            } else {
+                streamUniqueRandomBinaryStrsRange(allocator, first, last, 1.0 - percentIgnore, randomSeed, &exp6, &args, false) catch |err| {
+                    if (err == error.Else) {
+                        return err;
+                    }
+                };
+            }
+
+            //duplicate into hashmap inputs if they exist
+            if (hashmapInputM) |hashmapInput| {
+                try stepArgs.cloneHashmapInto(hashmapInput);
+
+                // std.debug.print("hashmapInput count {}\n", .{hashmapInput.count()});
+                // var it_1 = hashmapInput.iterator();
+                // while (it_1.next()) |entry| {
+                //     std.debug.print("\t{} -> count {}\n", .{ entry.key_ptr.*, entry.value_ptr.count() });
+                // }
+            }
+
+            if (totalsMapInputM) |totalsMapInput| {
+                try stepArgs.cloneTotalsHashmapInto(totalsMapInput);
+
+                // std.debug.print("totalsHashmapInput count {}\n", .{totalsMapInput.count()});
+                // var it_2 = totalsMapInput.iterator();
+                // while (it_2.next()) |entry| {
+                //     std.debug.print("\t{} -> count {}\n", .{ entry.key_ptr.*, entry.value_ptr.count() });
+                // }
+            }
+
+            // std.debug.print("hashmap count {}\n", .{stepArgs.hashmap.count()});
+            // var it_1 = stepArgs.hashmap.iterator();
+            // while (it_1.next()) |entry| {
+            //     std.debug.print("\t{} -> count {}\n", .{ entry.key_ptr.*, entry.value_ptr.count() });
+            // }
+
+            // std.debug.print("totalsHashmap count {}\n", .{stepArgs.totalsHashmap.count()});
+            // var it_2 = stepArgs.totalsHashmap.iterator();
+            // while (it_2.next()) |entry| {
+            //     std.debug.print("\t{} -> count {}\n", .{ entry.key_ptr.*, entry.value_ptr.count() });
+            // }
+
+            // std.debug.print("sizeTypedHashmap count {}\n", .{stepArgs.sizeTypedHashmap.count()});
+            // var it_3 = stepArgs.sizeTypedHashmap.iterator();
+            // while (it_3.next()) |entry| {
+            //     std.debug.print("\t{} -> count {}\n", .{ entry.key_ptr.*, entry.value_ptr.*.count() });
+            // }
+
+            // std.debug.print("haltedStepHashmap count {}\n", .{stepArgs.haltedStepHashmap.count()});
+
+            // _ = hashmapInputM;
+            // _ = totalsMapInputM;
+
             // streamBinaryStrsRange(first, last, &exp6, args, false) catch |err| {
             //     if (err == error.Else) {
             //         return err;
@@ -1366,9 +1952,11 @@ pub fn binarySearchMemoryGivenStepsNPercentHalting(
     allocator: std.mem.Allocator,
     percentIgnoreInput: f64,
     randomSeed: ?u32,
-    hashmapInput: ?*exp6memCountHashmap,
-    totalsMapInput: ?*exp6memCountHashmap,
+    hashmapInputM: ?*exp6memCountHashmap,
+    totalsMapInputM: ?*exp6memCountHashmap,
     maxInterpreterBytes: u32,
+    memorySearchDontCareDifference: u32,
+    threadsM: ?u32,
 ) !?u32 {
     const percentIgnore = if (chosenSize < minSizeForIgnore) 0.0 else percentIgnoreInput;
 
@@ -1434,6 +2022,11 @@ pub fn binarySearchMemoryGivenStepsNPercentHalting(
                 return null;
             }
 
+            if (end99Halted and end - start < memorySearchDontCareDifference) {
+                binarySearchDebugPrint("difference too small to care, ending search here.\n", .{});
+                return end;
+            }
+
             const interprerBuffer = try allocator.alloc(u8, currentMem);
             defer allocator.free(interprerBuffer);
             var interpreterAllocator = std.heap.FixedBufferAllocator.init(interprerBuffer);
@@ -1447,16 +2040,46 @@ pub fn binarySearchMemoryGivenStepsNPercentHalting(
             //     .sizeStartIgnore = minSizeForSampling, //for safety
             // };
 
-            const modeArgs: exp6modeArgs = .{
-                .stepsAndMemory = .{
-                    .args = .{
-                        .countHashmap = if (hashmapInput) |the| the else &hashmapInternal,
-                        .totalsHashmap = if (totalsMapInput) |the| the else &totalsMapInternal,
-                    },
-                },
-            };
+            // const modeArgs: exp6modeArgs = .{
+            //     .stepsAndMemory = .{
+            //         .args = .{
+            //             .allocator = allocator,
+            //             .countHashmap = if (hashmapInput) |the| the else &hashmapInternal,
+            //             .totalsHashmap = if (totalsMapInput) |the| the else &totalsMapInternal,
+            //         },
+            //     },
+            // };
 
-            const args: exp6args = .{
+            // const args: exp6args = .{
+            //     .allocator = allocator, //
+            //     .interpreterAllocator = &interpreterAllocator,
+            //     .chosenSize = chosenSize,
+            //     .chosenSteps = chosenSteps,
+            //     .chosenMemory = currentMem,
+
+            //     // .haltedStepHashmap = &haltedStepHashmap,
+
+            //     .modeArgs = modeArgs,
+            //     .randomArgs = null,
+            // };
+            // // args.percentIgnore = 0.0;
+            // streamUniqueRandomBinaryStrsRange(allocator, first, last, 1.0 - percentIgnore, randomSeed orelse 42, &exp6, args, false) catch |err| {
+            //     if (err == error.Else) {
+            //         binarySearchDebugPrint("error else from entire binary search?\n", .{});
+            //         return err;
+            //     }
+            // };
+
+            var stepMemArgs = try exp6MemoryModeArgs.init(allocator);
+            defer stepMemArgs.deinit();
+
+            // const randomArgs: exp6RandomArgs = .{
+            //     .prng = if (percentIgnore != null) &prng else null,
+            //     .percentIgnore = percentIgnore,
+            //     .sizeStartIgnore = minSizeForSampling, //for safety
+            // };
+
+            var args: exp6args = .{
                 .allocator = allocator, //
                 .interpreterAllocator = &interpreterAllocator,
                 .chosenSize = chosenSize,
@@ -1465,26 +2088,62 @@ pub fn binarySearchMemoryGivenStepsNPercentHalting(
 
                 // .haltedStepHashmap = &haltedStepHashmap,
 
-                .modeArgs = modeArgs,
+                .modeArgs = .{ .stepsAndMemory = .{ .args = stepMemArgs } },
+                // .randomArgs = if (percentIgnore != null) .{
+                //     .prng = &prng,
+                //     .percentIgnore = percentIgnore,
+                //     .sizeStartIgnore = minSizeForSampling, //for safety
+                // } else null,
                 .randomArgs = null,
             };
             // args.percentIgnore = 0.0;
-            streamUniqueRandomBinaryStrsRange(allocator, first, last, 1.0 - percentIgnore, randomSeed orelse 42, &exp6, args, false) catch |err| {
-                if (err == error.Else) {
-                    binarySearchDebugPrint("error else from entire binary search?\n", .{});
-                    return err;
-                }
-            };
-            // streamBinaryStrsRange(first, last, &exp6, args, false) catch |err| {
-            //     if (err == error.Else) {
-            //         return err;
-            //     }
-            // };
+            if (threadsM) |threads| {
+                // streamUniqueRandomBinaryStrsRangeThreaded(allocator, first, last, 1.0 - percentIgnore, randomSeed, &exp6, args, false) catch |err| {
+                // if (err == error.Else) {
+                //     return err;
+                // }};
+                try streamUniqueRandomBinaryStrsRangeThreaded(exp6args, //
+                    allocator, //
+                    threads, //
+                    first, //
+                    last, //
+                    1.0 - percentIgnore, //
+                    randomSeed orelse 42, //
+                    exp6, //
+                    exp6args.createSpawnedThreadArgs, //
+                    exp6args.mergeArgs, //
+                    exp6args.destroyThreadedArgs, //
+                    &args, //
+                    false);
+                // catch |err| {
+                // if (err == error.Else) {
+                //     return err;
+                // } else {
+                //     return err;
+                // }
+                // };
+            } else {
+                streamUniqueRandomBinaryStrsRange(allocator, first, last, 1.0 - percentIgnore, randomSeed orelse 42, &exp6, &args, false) catch |err| {
+                    if (err == error.Else) {
+                        binarySearchDebugPrint("error else from entire binary search?\n", .{});
+                        return err;
+                    }
+                };
+            }
+
+            //duplicate into hashmap inputs if they exist
+            if (hashmapInputM) |hashmapInput| {
+                try stepMemArgs.cloneHashmapInto(hashmapInput);
+            }
+
+            if (totalsMapInputM) |totalsMapInput| {
+                try stepMemArgs.cloneTotalsHashmapInto(totalsMapInput);
+            }
 
             var halted99M: bool = false;
 
-            const totalMapM = modeArgs.stepsAndMemory.args.totalsHashmap.get(chosenSize);
-            const haltedMapM = modeArgs.stepsAndMemory.args.countHashmap.get(chosenSize);
+            const totalMapM = stepMemArgs.totalsHashmap.get(chosenSize);
+            const haltedMapM = stepMemArgs.countHashmap.get(chosenSize);
 
             if (totalMapM != null and haltedMapM != null) {
                 const stepAndMemKey: StepAndMem = .{ .step = chosenSteps, .mem = currentMem };
@@ -1556,11 +2215,20 @@ pub fn binarySearchMemoryGivenStepsNPercentHalting(
     return null;
 }
 
-pub fn estimateStepAndMemoryForSizeNPercentHalting(chosenSize: u32, percentHalting: f64, percentIgnore: f64, randomSeed: u32, maxInterpreterMemoryBytes: u32, allocator: std.mem.Allocator) !?StepAndMem {
+pub fn estimateStepAndMemoryForSizeNPercentHalting(
+    chosenSize: u32, //
+    percentHalting: f64,
+    percentIgnore: f64,
+    randomSeed: u32,
+    maxInterpreterMemoryBytes: u32,
+    memorySearchDontCareDifference: u32,
+    allocator: std.mem.Allocator,
+    threads: ?u32,
+) !?StepAndMem {
     // const chosenSize: u32 = @intCast(chosenSizeUsize);
 
     // const haltingStep = try T3.sampleEstimateHaltingNStep(chosenSize, percentHaltedEnding, percentIgnore, randomSeed, arena, maxInterpreterMemoryBytes, init.io);
-    var haltingStep: ?u32 = try T3.sampledBinarySearchNPercentHaltingStepForSize(chosenSize, percentHalting, null, allocator, maxInterpreterMemoryBytes, percentIgnore, randomSeed, null, null);
+    var haltingStep: ?u32 = try T3.sampledBinarySearchNPercentHaltingStepForSize(chosenSize, percentHalting, null, allocator, maxInterpreterMemoryBytes, percentIgnore, randomSeed, null, null, threads);
 
     if (haltingStep == null) return null;
 
@@ -1569,7 +2237,7 @@ pub fn estimateStepAndMemoryForSizeNPercentHalting(chosenSize: u32, percentHalti
     // std.debug.print("fonud halting step: {?}\n", .{haltingStep});
 
     var memVal = try T3.binarySearchMemoryGivenStepsNPercentHalting(chosenSize, //
-        haltingStep.?, percentHalting, allocator, percentIgnore, randomSeed, null, null, maxInterpreterMemoryBytes);
+        haltingStep.?, percentHalting, allocator, percentIgnore, randomSeed, null, null, maxInterpreterMemoryBytes, memorySearchDontCareDifference, threads);
 
     //same treatment
     memVal.? = @intFromFloat(@as(f64, @floatFromInt(memVal.? + 2)) * 1.3); // increase 30% i suppose
@@ -1673,7 +2341,6 @@ fn exp5fitness(genome: []BigFloat) f64 {
     // return -sum;
 }
 
-//TODO merge this with exp5 (with steps) using same technique as i did with exp6
 pub const exp5WithMemoryXY = struct { x: u32, y: u32 };
 pub const exp5WithMemoryfreqHashmapType = std.AutoHashMap(exp5WithMemoryXY, f64);
 pub const exp5WithMemoryfreqHashmapTypeType = std.AutoHashMap(u32, *exp5WithMemoryfreqHashmapType);
@@ -1988,24 +2655,50 @@ pub fn sampleEstimateHaltingNStep(
 
 // binary str -> jot parse -> reduce -> binary str
 pub fn caca(binarySlice: []const u8, maxTraverses: ?u32, allocator: std.mem.Allocator) !SizeAndOutput {
-    var interpreter = LambdaInterpreter.init(allocator);
-    var jotParser: JotParser = JotParserMake(allocator);
-    defer jotParser.deinit();
+    // var interpreter = LambdaInterpreter.init(allocator);
+    // var jotParser: JotParser = JotParserMake(allocator);
+    // defer jotParser.deinit();
+
+    // debugPrint("\t\"{s}\"\n\t=jotParse> ", .{binarySlice});
+    // const jotExpr = try jotParser.parse(binarySlice);
+    // if (debugPrintON) jotExpr.traversePrint();
+
+    // if (interpreter.reduceUntilCantReduce(jotExpr, maxTraverses, null, true)) |reducedExpr| {
+    //     debugPrint("\n\t=reduce> ", .{});
+    //     if (debugPrintON) reducedExpr.traversePrint();
+    //     // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
+    //     // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
+    //     const blcSliceString2 = try ArithmeticCoder.encode(reducedExpr, allocator);
+
+    //     debugPrint("\n\t=blc> ", .{});
+    //     debugPrint("\"{s}\"", .{blcSliceString2});
+    //     return .{ .inputSize = jotExpr.size(), .output = blcSliceString2 };
+    // } else |err| switch (err) {
+    //     else => {
+    //         debugPrint("\n\t=reduce> {}", .{err});
+    //         return err;
+    //     },
+    // }
+
+    var interpreter = try Lambda2.Interpreter.init(allocator);
+    defer interpreter.deinit();
+    var jotParser = JotParser2.JotParserMake(&interpreter);
 
     debugPrint("\t\"{s}\"\n\t=jotParse> ", .{binarySlice});
     const jotExpr = try jotParser.parse(binarySlice);
-    if (debugPrintON) jotExpr.traversePrint();
+    // if (debugPrintON) jotExpr.traversePrint();
 
-    if (interpreter.reduceUntilCantReduce(jotExpr, maxTraverses, null, true)) |reducedExpr| {
+    if (interpreter.normalize(jotExpr, maxTraverses)) |reducedExpr| {
         debugPrint("\n\t=reduce> ", .{});
-        if (debugPrintON) reducedExpr.traversePrint();
+        // if (debugPrintON) reducedExpr.traversePrint();
+        if (debugPrintON) interpreter.debugPrint(reducedExpr);
         // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
         // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
-        const blcSliceString2 = try ArithmeticCoder.encode(reducedExpr, allocator);
-
-        debugPrint("\n\t=blc> ", .{});
-        debugPrint("\"{s}\"", .{blcSliceString2});
-        return .{ .inputSize = jotExpr.size(), .output = blcSliceString2 };
+        // const blcSliceString2 = try ArithmeticCoder2.encode(&interpreter, reducedExpr, allocator);
+        const blcSliceString2 = try Clc2.normalFormToBinary(allocator, interpreter.nodes.items, reducedExpr);
+        debugPrint("\n\t=blc> \'{s}\'\n", .{blcSliceString2});
+        // debugPrint("\"{s}\"", .{blcSliceString2});
+        return .{ .inputSize = interpreter.getExprSize(jotExpr), .output = blcSliceString2 };
     } else |err| switch (err) {
         else => {
             debugPrint("\n\t=reduce> {}", .{err});
@@ -2016,61 +2709,84 @@ pub fn caca(binarySlice: []const u8, maxTraverses: ?u32, allocator: std.mem.Allo
 
 // binary str -> jot parse -> reduce -> binary str
 pub fn caca2(binarySlice: []const u8, maxTraverses: ?u32, allocator: std.mem.Allocator) !?SizeAndOutput {
-    var interpreter = LambdaInterpreter.init(allocator);
-    var jotParser: JotParser = JotParserMake(allocator);
-    defer jotParser.deinit();
+    // var interpreter = LambdaInterpreter.init(allocator);
+    // var jotParser: JotParser = JotParserMake(allocator);
+    // defer jotParser.deinit();
 
-    debugPrint("\t\"{s}\"\n\t=jotParse> ", .{binarySlice});
-    const jotExpr = try jotParser.parse(binarySlice);
-    if (debugPrintON) jotExpr.traversePrint();
+    // debugPrint("\t\"{s}\"\n\t=jotParse> ", .{binarySlice});
+    // const jotExpr = try jotParser.parse(binarySlice);
+    // if (debugPrintON) jotExpr.traversePrint();
 
-    if (interpreter.reduceUntilCantReduce(jotExpr, maxTraverses, null, true)) |reducedExpr| {
-        debugPrint("\n\t=reduce> ", .{});
-        if (debugPrintON) reducedExpr.traversePrint();
-        // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
-        // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
-        const blcSliceString2 = try ArithmeticCoder.encode(reducedExpr, allocator);
-        debugPrint("\n\t=blc> ", .{});
-        debugPrint("\"{s}\"", .{blcSliceString2});
-        return .{ .inputSize = jotExpr.size(), .output = blcSliceString2 };
-    } else |err| switch (err) {
-        error.OutOfMemory => {
-            return null;
-        },
-        error.MAX_TRAVERSES => {
-            return null;
-        },
-        else => {
-            debugPrint("\n\t=reduce> {}", .{err});
-            return err;
-        },
-    }
+    // if (interpreter.reduceUntilCantReduce(jotExpr, maxTraverses, null, true)) |reducedExpr| {
+    //     debugPrint("\n\t=reduce> ", .{});
+    //     if (debugPrintON) reducedExpr.traversePrint();
+    //     // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
+    //     // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
+    //     const blcSliceString2 = try ArithmeticCoder2.encode(interpreter, reducedExpr, allocator);
+    //     debugPrint("\n\t=blc> ", .{});
+    //     debugPrint("\"{s}\"", .{blcSliceString2});
+    //     return .{ .inputSize = jotExpr.size(), .output = blcSliceString2 };
+    // } else |err| switch (err) {
+    //     error.OutOfMemory => {
+    //         return null;
+    //     },
+    //     error.MAX_TRAVERSES => {
+    //         return null;
+    //     },
+    //     else => {
+    //         debugPrint("\n\t=reduce> {}", .{err});
+    //         return err;
+    //     },
+    // }
+
+    const result = T3.caca(binarySlice, maxTraverses, allocator) catch |err| {
+        switch (err) {
+            error.OutOfMemory => {
+                return null;
+            },
+            error.MAX_TRAVERSES => {
+                return null;
+            },
+            else => {
+                debugPrint("\n\t=reduce> {}", .{err});
+                return err;
+            },
+        }
+    };
+
+    return result;
 }
 
 pub fn cacaHalted(binarySlice: []const u8, maxTraverses: ?u32, allocator: std.mem.Allocator) !bool {
-    var interpreter = LambdaInterpreter.init(allocator);
-    var jotParser: JotParser = JotParserMake(allocator);
-    defer jotParser.deinit();
+    // var interpreter = LambdaInterpreter.init(allocator);
+    // var jotParser: JotParser = JotParserMake(allocator);
+    // defer jotParser.deinit();
 
-    debugPrint("\t\"{s}\"\n\t=jotParse> ", .{binarySlice});
-    const jotExpr = try jotParser.parse(binarySlice);
-    if (debugPrintON) jotExpr.traversePrint();
+    // debugPrint("\t\"{s}\"\n\t=jotParse> ", .{binarySlice});
+    // const jotExpr = try jotParser.parse(binarySlice);
+    // if (debugPrintON) jotExpr.traversePrint();
 
-    if (interpreter.reduceUntilCantReduce(jotExpr, maxTraverses, null, true)) |reducedExpr| {
-        debugPrint("\n\t=reduce> ", .{});
-        if (debugPrintON) reducedExpr.traversePrint();
-        // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
-        // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
-        const blcSliceString2 = try ArithmeticCoder.encode(reducedExpr, allocator);
+    // if (interpreter.reduceUntilCantReduce(jotExpr, maxTraverses, null, true)) |reducedExpr| {
+    //     debugPrint("\n\t=reduce> ", .{});
+    //     if (debugPrintON) reducedExpr.traversePrint();
+    //     // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
+    //     // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
+    //     const blcSliceString2 = try ArithmeticCoder.encode(reducedExpr, allocator);
 
-        debugPrint("\n\t=blc> ", .{});
-        debugPrint("\"{s}\"", .{blcSliceString2});
-        // return .{ .inputSize = jotExpr.size(), .output = blcSliceString2 };
-        return true;
-    } else |err| switch (err) {
-        else => {
-            debugPrint("\n\t=reduce> {}", .{err});
-            if (err == error.MAX_TRAVERSES) return false else return err;
-        },
-    }
+    //     debugPrint("\n\t=blc> ", .{});
+    //     debugPrint("\"{s}\"", .{blcSliceString2});
+    //     // return .{ .inputSize = jotExpr.size(), .output = blcSliceString2 };
+    //     return true;
+    // } else |err| switch (err) {
+    //     else => {
+    //         debugPrint("\n\t=reduce> {}", .{err});
+    //         if (err == error.MAX_TRAVERSES) return false else return err;
+    //     },
+    // }
+
+    const result = try T3.caca2(binarySlice, maxTraverses, allocator);
+
+    if (result) |r| allocator.free(r.output);
+
+    return result != null;
 }

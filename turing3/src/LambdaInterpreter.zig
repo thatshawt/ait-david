@@ -6,6 +6,9 @@ const LambdaExpression = @import("LambdaParser.zig").LambdaExpression;
 pub const LambdaVarNumType: type = u32;
 
 pub const LambdaInterpreter = struct {
+    const Self = @This();
+
+    arena: std.heap.ArenaAllocator,
     allocator: std.mem.Allocator,
 
     replaceExpr: ?*LambdaExpression,
@@ -19,7 +22,12 @@ pub const LambdaInterpreter = struct {
 
     //TODO remove this and make users do it with .init(allocator)??
     pub fn init(allocator: std.mem.Allocator) LambdaInterpreter {
-        return .{ .allocator = allocator, .replaceExpr = null };
+        var arena = std.heap.ArenaAllocator.init(allocator);
+        return .{ .arena = arena, .allocator = arena.allocator(), .replaceExpr = null };
+    }
+
+    pub fn deinit(self: *Self) void {
+        self.arena.deinit();
     }
 
     fn decrementFreeVarsTraverse(foreachExpr: *LambdaExpression, interp: anytype, lambdaHeight: u32) error{Yield}!void {
@@ -122,7 +130,8 @@ pub const LambdaInterpreter = struct {
                     .lambda => {
                         var lambdaExprCopy = try applyExpr.lexpr.deepClone(self.allocator);
 
-                        self.replaceExpr = try applyExpr.rexpr.deepClone(self.allocator);
+                        // self.replaceExpr = try applyExpr.rexpr.deepClone(self.allocator);
+                        self.replaceExpr = applyExpr.rexpr;
 
                         // if(self.replaceExpr) |hehe| hehe.traversePrint();
 
@@ -131,9 +140,17 @@ pub const LambdaInterpreter = struct {
                         reductionDebugPrint("starting traverse with {?} traverses left\n", .{self.reduceTraverseCounter});
 
                         // lambdaExprCopy.traverse(decrementVarsTraverse, self, 0) catch return error.MAX_TRAVERSES;
-                        lambdaExprCopy.traverse(replaceVarsWithExprClone, self, 0) catch {
-                            reductionDebugPrint("({?} traverses left) running the traverse returned with MAX_TRAVERSES\n", .{self.reduceTraverseCounter});
-                            return error.MAX_TRAVERSES;
+                        lambdaExprCopy.traverse(replaceVarsWithExprClone, self, 0) catch |err| {
+                            switch (err) {
+                                error.OutOfMemory => {
+                                    reductionDebugPrint("({?} traverses left) running the traverse returned with OutOfMemory\n", .{self.reduceTraverseCounter});
+                                    return error.OutOfMemory;
+                                },
+                                else => {
+                                    reductionDebugPrint("({?} traverses left) running the traverse returned with MAX_TRAVERSES\n", .{self.reduceTraverseCounter});
+                                    return error.MAX_TRAVERSES;
+                                },
+                            }
                         };
 
                         return lambdaExprCopy.lambda.expr;

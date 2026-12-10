@@ -31,6 +31,8 @@ const BigFloat = @import("BFP").BigFloat(.{ .Significand = f64, .Exponent = i64 
 
 const BFGenetic = @import("BFVectorGeneticEvolution.zig");
 
+const Clc2 = @import("Clc2.zig");
+
 const ArrayList = std.ArrayList;
 // https://lambster.dev/ very helpful for confirming what expressions should reduce to
 
@@ -41,9 +43,6 @@ fn replaceRetSize(comptime T: type, input: []const T, needle: []const T, replace
 }
 
 fn doStuff(allocator: std.mem.Allocator) !void {
-    const stuffity_stuff = 1 + 1;
-    std.debug.print("did someting!? {} \n", .{stuffity_stuff});
-
     //   ( /(( /((1 (2 2))) /((1 (2 2))) )) 99 )
 
     const Lzero = "/( /( 1))";
@@ -53,12 +52,12 @@ fn doStuff(allocator: std.mem.Allocator) !void {
 
     // const stuffityLambda = "(incr zero)";
     // const stuffityLambda = "(incr (incr zero))";
-    // const stuffityLambda = "((times (incr (incr zero))) (incr (incr zero)))";
+    const stuffityLambda = "((times (incr (incr zero))) (incr (incr zero)))";
     // const stuffityLambda = "(/(1) (2 1))";
     // const stuffityLambda = "/(/(((/(/(2)) 1) (2 1))))";
     // const stuffityLambda = "/( (/(/(/(3))) 1) )";
     // const stuffityLambda = "((/(1) /(/(/(((3 1) (2 1)))))) /(/(2)))";
-    const stuffityLambda = "(/(/( ((4 2) /((1 3))) )) /((5 1)))"; // => /(((3 /((6 1))) /((1 /((7 1))))))
+    // const stuffityLambda = "(/(/( ((4 2) /((1 3))) )) /((5 1)))"; // => /(((3 /((6 1))) /((1 /((7 1))))))
     // const stuffityLambda = "(/(/(2)) 1)"; // => /(2)
 
     const maxProgramLength = 500;
@@ -80,12 +79,12 @@ fn doStuff(allocator: std.mem.Allocator) !void {
     std.debug.print("reducing: {s}\n", .{lambdaText});
 
     const topExpr = try LambdaParser.parse(allocator, lambdaText);
-    // topExpr.traversePrint();
+    topExpr.traversePrint();
     // std.debug.print("\n", .{});
 
     var interpreter = LambdaInterpreter.init(allocator);
 
-    if (interpreter.reduceUntilCantReduce(topExpr, 400, null, true)) |reducedExpr| {
+    if (interpreter.reduceUntilCantReduce(topExpr, 10000, null, true)) |reducedExpr| {
         std.debug.print("result: ", .{});
         reducedExpr.traversePrint();
         std.debug.print("\n\n", .{});
@@ -154,153 +153,105 @@ fn doStuff(allocator: std.mem.Allocator) !void {
     // }
 
     // cantor pair
-    var cantorResult = try BigIntManaged.init(allocator);
-    defer cantorResult.deinit();
+    // {
+    //     var cantorResult = try BigIntManaged.init(allocator);
+    //     defer cantorResult.deinit();
 
-    var a = try BigIntManaged.init(allocator);
-    var b = try BigIntManaged.init(allocator);
-    defer a.deinit();
-    defer b.deinit();
+    //     var a = try BigIntManaged.init(allocator);
+    //     var b = try BigIntManaged.init(allocator);
+    //     defer a.deinit();
+    //     defer b.deinit();
 
-    const aMax = 5;
-    const bMax = 5;
-    for (0..aMax) |aInt| {
-        for (0..bMax) |bInt| {
-            try a.set(aInt);
-            try b.set(bInt);
-            try cantorPair(allocator, &cantorResult, &a, &b);
+    //     const aMax = 5;
+    //     const bMax = 5;
+    //     for (0..aMax) |aInt| {
+    //         for (0..bMax) |bInt| {
+    //             try a.set(aInt);
+    //             try b.set(bInt);
+    //             try cantorPair(allocator, &cantorResult, &a, &b);
 
-            const resultStr = try cantorResult.toString(allocator, 10, std.fmt.Case.lower);
-            defer allocator.free(resultStr);
+    //             const resultStr = try cantorResult.toString(allocator, 10, std.fmt.Case.lower);
+    //             defer allocator.free(resultStr);
 
-            std.debug.print("({},{}) => {s}\n", .{ aInt, bInt, resultStr });
+    //             std.debug.print("({},{}) => {s}\n", .{ aInt, bInt, resultStr });
 
-            try a.set(99999999);
-            try b.set(99999999);
-            try cantorUnpair(allocator, &cantorResult, &a, &b);
+    //             try a.set(99999999);
+    //             try b.set(99999999);
+    //             try cantorUnpair(allocator, &cantorResult, &a, &b);
 
-            const aString = try a.toString(allocator, 10, std.fmt.Case.lower);
-            const bString = try b.toString(allocator, 10, std.fmt.Case.lower);
-            defer allocator.free(aString);
-            defer allocator.free(bString);
+    //             const aString = try a.toString(allocator, 10, std.fmt.Case.lower);
+    //             const bString = try b.toString(allocator, 10, std.fmt.Case.lower);
+    //             defer allocator.free(aString);
+    //             defer allocator.free(bString);
 
-            std.debug.print("({s},{s}) <= {s}\n\n", .{ aString, bString, resultStr });
-        }
-    }
+    //             std.debug.print("({s},{s}) <= {s}\n\n", .{ aString, bString, resultStr });
+    //         }
+    //     }
 
-    var i = try BigIntManaged.init(allocator);
-    defer i.deinit();
+    //     var i = try BigIntManaged.init(allocator);
+    //     defer i.deinit();
 
-    const iMax = 300;
-    var iInt: u32 = 0;
-    var list: ArrayList(u8) = .empty;
-    // list.init(allocator);
-    defer list.deinit(allocator);
+    //     const iMax = 300;
+    //     var iInt: u32 = 0;
+    //     var list: ArrayList(u8) = .empty;
+    //     // list.init(allocator);
+    //     defer list.deinit(allocator);
 
-    var jotParser: JotParser = JotParserMake(allocator);
-    var fmtBuffer: [400]u8 = undefined;
+    //     var jotParser: JotParser = JotParserMake(allocator);
+    //     var fmtBuffer: [400]u8 = undefined;
 
-    while (iInt < iMax) : (iInt += 1) {
-        // if(iInt % 2 == 0)continue;
-        @memset(&fmtBuffer, 0);
+    //     while (iInt < iMax) : (iInt += 1) {
+    //         // if(iInt % 2 == 0)continue;
+    //         @memset(&fmtBuffer, 0);
 
-        try i.set(iInt);
+    //         try i.set(iInt);
 
-        const binarySlice = try std.fmt.bufPrint(&fmtBuffer, "{b}", .{iInt});
-        // std.debug.print("{s}|{s}\n\n", .{fmtBuffer});
+    //         const binarySlice = try std.fmt.bufPrint(&fmtBuffer, "{b}", .{iInt});
+    //         // std.debug.print("{s}|{s}\n\n", .{fmtBuffer});
 
-        const thing = try generate(allocator, &i);
-        // std.debug.print("   ",.{});
+    //         const thing = try generate(allocator, &i);
+    //         // std.debug.print("   ",.{});
 
-        // const blcSliceString = try loadBlcExpressionToSlice(thing, allocator);
-        // const blcSliceString = try mixedRadixLoadExprToSlice(thing, allocator);
-        const blcSliceString = ArithmeticCoder.encode(thing, allocator) catch continue;
-        std.debug.print("{}\n\t=> \"{s}\"\n\t\t=generateExpression> ", .{ iInt, fmtBuffer });
-        thing.traversePrint();
-        std.debug.print("\n\t\t=blc> ", .{});
-        std.debug.print("\"{s}\"", .{blcSliceString});
+    //         // const blcSliceString = try loadBlcExpressionToSlice(thing, allocator);
+    //         // const blcSliceString = try mixedRadixLoadExprToSlice(thing, allocator);
+    //         const blcSliceString = ArithmeticCoder.encode(thing, allocator) catch continue;
+    //         // const blcSliceString = Blc2.normalFormToBinary(allocator, thing) catch continue;
+    //         std.debug.print("{}\n\t=> \"{s}\"\n\t\t=generateExpression> ", .{ iInt, fmtBuffer });
+    //         thing.traversePrint();
+    //         std.debug.print("\n\t\t=blc> ", .{});
+    //         std.debug.print("\"{s}\"", .{blcSliceString});
 
-        try i.setString(2, blcSliceString);
-        const blcNumber = try i.toString(allocator, 10, std.fmt.Case.lower);
-        defer allocator.free(blcNumber);
-        std.debug.print("\n\t\t=> {s}", .{blcNumber});
+    //         try i.setString(2, blcSliceString);
+    //         const blcNumber = try i.toString(allocator, 10, std.fmt.Case.lower);
+    //         defer allocator.free(blcNumber);
+    //         std.debug.print("\n\t\t=> {s}", .{blcNumber});
 
-        // std.debug.print("\n\n\t\t=jotParse> ", .{});
-        const jotExpr = try jotParser.parse(binarySlice);
-        // jotExpr.traversePrint();
+    //         // std.debug.print("\n\n\t\t=jotParse> ", .{});
+    //         const jotExpr = try jotParser.parse(binarySlice);
+    //         // jotExpr.traversePrint();
 
-        // std.debug.print("\n\t\t\t=size> {}", .{jotExpr.size()});
+    //         // std.debug.print("\n\t\t\t=size> {}", .{jotExpr.size()});
 
-        if (interpreter.reduceUntilCantReduce(jotExpr, 100, null, true)) |_| {
-            // std.debug.print("\n\t\t=reduce> ", .{});
-            // reducedExpr.traversePrint();
-            // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
-            // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
-            // std.debug.print("\n\t\t=blc> ", .{});
-            // std.debug.print("\"{s}\"", .{blcSliceString2});
-        } else |err| switch (err) {
-            else => {
-                // std.debug.print("\n\t\t=reduce> {}", .{err});
-            },
-        }
-
-        std.debug.print("\n\n", .{});
-    }
+    //         if (interpreter.reduceUntilCantReduce(jotExpr, 100, null, true)) |_| {
+    //             // std.debug.print("\n\t\t=reduce> ", .{});
+    //             // reducedExpr.traversePrint();
+    //             // const blcSliceString2 = try loadBlcExpressionToSlice(reducedExpr, allocator);
+    //             // const blcSliceString2 = try mixedRadixLoadExprToSlice(reducedExpr, allocator);
+    //             // std.debug.print("\n\t\t=blc> ", .{});
+    //             // std.debug.print("\"{s}\"", .{blcSliceString2});
+    //         } else |err| switch (err) {
+    //             else => {
+    //                 // std.debug.print("\n\t\t=reduce> {}", .{err});
+    //             },
+    //         }
+    //         std.debug.print("\n\n", .{});
+    //     }
+    // }
 
     var builder: LambdaBuilder = .{ .arena = std.heap.ArenaAllocator.init(allocator) };
     (try builder.apply(.{ .expr = try builder.apply(.{ .text = "999999" }, .{ .text = "/(/(/(((3 1) (2 1)))))" }) }, .{ .text = "/(/(2))" })).traversePrint();
+    std.debug.print("\n", .{});
 }
-// fn streamStepsRange(
-//     // allocator: std.mem.Allocator, //
-//     a: BigIntManaged,
-//     b: BigIntManaged,
-//     comptime foreach: *const fn (*BigIntManaged, []const u8, args: anytype) error{ Yield, Else }!void,
-//     args: anytype,
-// ) !void {
-//     var fmtBuffer: [400]u8 = undefined;
-
-//     var i: BigIntManaged = try a.clone();
-//     defer i.deinit();
-
-//     var progressI: BigIntManaged = try b.clone();
-//     defer progressI.deinit();
-
-//     var r: BigIntManaged = try b.clone();
-//     defer r.deinit();
-
-//     var ten: BigIntManaged = try b.clone();
-//     defer ten.deinit();
-//     try ten.set(10);
-
-//     try progressI.divFloor(&r, &b, &ten);
-//     try r.copy(progressI.toConst());
-
-//     var onwards = true;
-//     var percent: u32 = 10;
-//     while (onwards) {
-//         if (progressI.eql(i)) {
-//             try progressI.add(&progressI, &r);
-//             std.debug.print("{d}% reached\n", .{percent});
-//             percent += 10;
-//         }
-//         @memset(&fmtBuffer, 0);
-
-//         const binarySlice = try std.fmt.bufPrint(&fmtBuffer, "{b}", .{i});
-
-//         // std.debug.print("\n{s}", .{binarySlice});
-
-//         try foreach(&i, binarySlice, args);
-
-//         onwards = switch (i.order(b)) {
-//             std.math.Order.eq => false,
-//             std.math.Order.gt => false,
-//             std.math.Order.lt => true,
-//         };
-//         if (onwards) {
-//             try i.addScalar(&i, 1);
-//         }
-//     }
-// }
 
 fn exp1_noteOutputs(_: *BigIntManaged, input: []const u8, args: anytype) error{ Yield, Else }!void {
     // const input = "111";
@@ -508,6 +459,8 @@ var exp8GlobalConstBigOne: ?BigIntManaged = null;
 const exp8OutputFreqMapType = std.StringHashMap(BigIntManaged);
 // const exp8TotalsMapType = std.AutoHashMap(, );
 const exp8args = struct {
+    const Self = @This();
+
     allocator: std.mem.Allocator, //
     interpreterAllocator: *std.heap.FixedBufferAllocator,
 
@@ -519,14 +472,63 @@ const exp8args = struct {
 
     prng: *std.Random.DefaultPrng,
     percentIgnore: ?f64,
+
+    // comptime mergeArgs: *const fn (r: *ArgType, a: *ArgType) void,
+    pub fn mergeArgs(r: *Self, a: *Self) error{OutOfMemory}!void {
+        var it = a.outputFreqMap.iterator();
+        while (it.next()) |entry| {
+            const aKey = entry.key_ptr;
+            const rKey = try r.allocator.alloc(u8, aKey.len);
+            @memcpy(rKey, aKey.*);
+            // try r.outputFreqMap.put(rKey, entry.value_ptr.*);
+            const result = try r.outputFreqMap.getOrPut(rKey);
+            if (result.found_existing) {
+                try result.value_ptr.add(result.value_ptr, entry.value_ptr);
+            } else {
+                result.value_ptr.* = try BigIntManaged.clone(entry.value_ptr.*);
+            }
+        }
+    }
+
+    // comptime destroyArgs: *const fn (args: *ArgType) void,
+    pub fn destroyThreadedArgs(orig: *Self) void {
+        var it = orig.outputFreqMap.iterator();
+        while (it.next()) |entry| {
+            orig.allocator.destroy(entry.key_ptr);
+            entry.value_ptr.deinit();
+        }
+        orig.outputFreqMap.deinit();
+        orig.allocator.destroy(orig.outputFreqMap);
+
+        std.heap.page_allocator.free(orig.interpreterAllocator.buffer);
+        orig.allocator.destroy(orig.interpreterAllocator);
+    }
+
+    // comptime createSpawnedThreadArgs: *const fn (originalArgs: ArgType) ArgType,
+    pub fn createSpawnedThreadArgs(dest: *Self, orig: *Self) error{OutOfMemory}!void {
+        const newInterpBuffer = try std.heap.page_allocator.alloc(u8, orig.interpreterAllocator.buffer.len);
+        const newInterpAlloc = try orig.allocator.create(std.heap.FixedBufferAllocator);
+        newInterpAlloc.* = std.heap.FixedBufferAllocator.init(newInterpBuffer);
+
+        const newFreqMap = try orig.allocator.create(exp8OutputFreqMapType);
+        newFreqMap.* = exp8OutputFreqMapType.init(orig.allocator);
+        dest.* = .{
+            .allocator = orig.allocator,
+            .chosenSize = orig.chosenSize,
+            .traverses = orig.traverses,
+            .prng = orig.prng,
+            .percentIgnore = orig.percentIgnore,
+            .interpreterAllocator = newInterpAlloc,
+            .outputFreqMap = newFreqMap,
+        };
+    }
 };
-fn exp8(_: *BigIntManaged, input: []const u8, argsz: anytype) error{ Yield, Else }!void {
-    const args: exp8args = argsz;
+fn exp8(_: *BigIntManaged, input: []const u8, argsz: *anyopaque) error{ Yield, Else }!void {
+    const args: *exp8args = @ptrCast(@alignCast(argsz));
 
-    if (exp8GlobalConstBigOne == null) exp8GlobalConstBigOne = //
-        BigIntManaged.initSet(args.allocator, 1) catch return error.Else;
+    args.interpreterAllocator.reset();
 
-    const size = T3.getSize(input, args.allocator) catch return error.Else;
+    const size = T3.getSize(input, args.interpreterAllocator.allocator()) catch return error.Else;
     if (args.chosenSize != null and args.chosenSize.? != size) return;
 
     if (args.percentIgnore != null) {
@@ -535,8 +537,6 @@ fn exp8(_: *BigIntManaged, input: []const u8, argsz: anytype) error{ Yield, Else
         if (random <= args.percentIgnore.?) return;
     }
 
-    args.interpreterAllocator.reset();
-
     // run the machine
     const sizeAndOutput = T3.caca2(input, args.traverses, args.interpreterAllocator.allocator()) catch return error.Else;
 
@@ -544,6 +544,10 @@ fn exp8(_: *BigIntManaged, input: []const u8, argsz: anytype) error{ Yield, Else
     if (sizeAndOutput == null) {
         return;
     }
+
+    // if (sizeAndOutput.?.output.len > 10) {
+    //     return;
+    // }
 
     // allocate an output with args.allocator, not args.interpreterAllocator which resets very often
     const stableOutput = args.allocator.alloc(u8, sizeAndOutput.?.output.len) catch return error.Else;
@@ -573,9 +577,10 @@ pub fn main(init: std.process.Init) !void {
     //     defer a.deinit();
 
     //     try a.set(0);
-    //     try b.set(20);
+    //     try b.set(100);
 
     //     try T3.streamBinaryStrsRange(a, b, &exp1_noteOutputs, arena, false);
+    //     return;
     // }
 
     // {
@@ -849,18 +854,35 @@ pub fn main(init: std.process.Init) !void {
     //experiment 8,
     var startT8 = now(.awake, init.io);
     {
-        const chosenSize = 85;
+        T3.globalDebugIo = init.io;
+        const chosenSize = 95;
         const percentHalting = 0.9999;
         const randomSeed = 42;
         const percentIgnoreSample = 0.8;
         const percentIgnoreEnumeration = 0.0;
+        const threads: u32 = @intCast(try std.Thread.getCpuCount() / 2);
+        // const threads: u32 = 6;
 
-        const maxInterpreterMemoryBytes = 1024 * 1024 * 500; // 500Mb
+        const maxInterpreterMemoryBytes = 1024 * 1024 * 300; // 300Mb
+        const memorySearchDontCareDifference = 1024 * 1024 * 1; // 1Mb
         // const sizeFile = try std.Io.Dir.cwd().createFile(init.io, "sizeHaltingFrequencies.txt", .{});
 
         // const haltingStep = try T3.sampleEstimateHaltingNStep(chosenSize, percentHalting, percentIgnoreSample, randomSeed, arena, maxInterpreterMemoryBytes, init.io, sizeFile);
 
-        const stepAndMem = try T3.estimateStepAndMemoryForSizeNPercentHalting(chosenSize, percentHalting, percentIgnoreSample, randomSeed, maxInterpreterMemoryBytes, arena);
+        // std.debug.dumpCurrentStackTrace(.{});
+
+        // Cap total available memory to 1024 MB
+        // const mem_cap = try arena.alloc(u8, 1024 * 1024 * 1024);
+        // defer arena.free(mem_cap);
+        // var fba = std.heap.FixedBufferAllocator.init(mem_cap);
+        // var debug_alloc: std.heap.DebugAllocator(.{ .verbose_log = false, .stack_trace_frames = 12 }) = .init;
+        // debug_alloc.backing_allocator = fba.allocator();
+        // defer _ = debug_alloc.deinit();
+        // const allocator = debug_alloc.allocator();
+
+        const allocator = arena;
+
+        const stepAndMem = try T3.estimateStepAndMemoryForSizeNPercentHalting(chosenSize, percentHalting, percentIgnoreSample, randomSeed, maxInterpreterMemoryBytes, memorySearchDontCareDifference, allocator, threads);
 
         if (stepAndMem == null) {
             std.debug.print("could not determine steps and mem!\n", .{});
@@ -886,8 +908,8 @@ pub fn main(init: std.process.Init) !void {
 
         var prng = std.Random.DefaultPrng.init(randomSeed);
 
-        const interprerBuffer = try arena.alloc(u8, stepAndMem.?.mem);
-        defer arena.free(interprerBuffer);
+        const interprerBuffer = try std.heap.page_allocator.alloc(u8, stepAndMem.?.mem);
+        defer std.heap.page_allocator.free(interprerBuffer);
         var interpreterAllocator = std.heap.FixedBufferAllocator.init(interprerBuffer);
 
         var args: exp8args = .{
@@ -896,13 +918,27 @@ pub fn main(init: std.process.Init) !void {
             .traverses = stepAndMem.?.step,
             // .chosenSize = chosenSize,
             .outputFreqMap = &freqMap,
-            .percentIgnore = percentIgnoreEnumeration,
+            .percentIgnore = 0.0,
             .prng = &prng,
         };
         std.debug.print("{} steps, {} mem, indedices:{d},{d}\n", .{ stepAndMem.?.step, stepAndMem.?.mem, first, last });
 
-        args.percentIgnore = 0.0;
-        try T3.streamUniqueRandomBinaryStrsRange(arena, first, last, 1.0 - percentIgnoreEnumeration, randomSeed, exp8, args, false);
+        //exp8 needs this ;-;
+        if (exp8GlobalConstBigOne == null) exp8GlobalConstBigOne = try BigIntManaged.initSet(args.allocator, 1);
+        // try T3.streamUniqueRandomBinaryStrsRange(arena, first, last, 1.0 - percentIgnoreEnumeration, randomSeed, exp8, args, false);
+        try T3.streamUniqueRandomBinaryStrsRangeThreaded(exp8args, //
+            arena, //
+            threads, //
+            first, //
+            last, //
+            1.0 - percentIgnoreEnumeration, //
+            randomSeed, //
+            exp8, //
+            exp8args.createSpawnedThreadArgs, //
+            exp8args.mergeArgs, //
+            exp8args.destroyThreadedArgs, //
+            &args, //
+            false);
 
         // try T3.streamBinaryStrsRange(first, last, exp8, args, false);
 
@@ -941,10 +977,14 @@ pub fn main(init: std.process.Init) !void {
         var totalSum = try BigIntManaged.initSet(arena, 0);
         defer totalSum.deinit();
 
+        var maxPrintEntries: u32 = 100;
+        std.debug.print("top {} shortest strings\n", .{maxPrintEntries});
         // 4. Print the sorted entries
         for (entries) |entry| {
+            if (maxPrintEntries <= 0) break;
             std.debug.print("{s},{d}\n", .{ entry.key, entry.value });
             try totalSum.add(&totalSum, &entry.value);
+            maxPrintEntries -= 1;
         }
 
         std.debug.print("total machines {d}\n", .{totalSum});
