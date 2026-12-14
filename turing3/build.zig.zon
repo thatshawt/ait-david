@@ -33,8 +33,8 @@
     // internet connectivity.
     .dependencies = .{
         .BFP = .{
-            .url = "git+https://codeberg.org/TemariVirus/BFP#631cdb4e5949f61df3d624c64f8f10e89118ed7e",
-            .hash = "BFP-0.2.2-8PPoamq8AwA-KcA9qsyWySmpK0rkmUGb73dtsdzaHsyQ",
+            .url = "git+https://codeberg.org/TemariVirus/BFP#d172e8fbfacd051f779ae3ef14a6a77a0df37866",
+            .hash = "BFP-0.2.2-8PPoati7AwBQhNuVHLdmlc8kV_vNEqrjeErKzmmwY8Au",
         },
     },
     .paths = .{

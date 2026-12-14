@@ -1,8 +1,70 @@
 const std = @import("std");
 
+pub fn buildGPU(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
+    // const target = b.standardTargetOptions(.{});
+    // const optimize = b.standardOptimizeOption(.{});
+
+    // 1. Compile GPU Compute Shader to SPIR-V
+    const spv_cmd = b.addSystemCommand(&.{
+        b.graph.zig_exe,
+        "build-obj",
+        "-fno-llvm",
+        "-ofmt=spirv",
+        "-OReleaseFast",
+        "-target",
+        "spirv32-vulkan",
+        "-mcpu",
+        "vulkan_v1_2+variable_pointers_storage_buffer",
+    });
+    spv_cmd.addFileArg(b.path("src/LambdaComputeShaderSPIRV.zig"));
+    const spv_file = spv_cmd.addPrefixedOutputFileArg("-femit-bin=", "lambda.spv");
+
+    // 2. Locate Vulkan SDK on Windows and Translate C Headers
+    const vk_sdk = b.graph.environ_map.get("VULKAN_SDK") orelse
+        @panic("VULKAN_SDK environment variable not set. Install the LunarG Vulkan SDK.");
+
+    const vk_inc_dir = b.fmt("{s}/Include", .{vk_sdk});
+    const vk_header = b.fmt("{s}/vulkan/vulkan.h", .{vk_inc_dir});
+    const vk_lib_dir = b.fmt("{s}/Lib", .{vk_sdk});
+
+    const vk_translate = b.addTranslateC(.{
+        .root_source_file = .{ .cwd_relative = vk_header },
+        .target = target,
+        .optimize = optimize,
+    });
+    vk_translate.addIncludePath(.{ .cwd_relative = vk_inc_dir });
+
+    // 3. Build Host Executable
+    const exe_mod = b.createModule(.{
+        .root_source_file = b.path("src/T3GPU.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    exe_mod.addImport("vk", vk_translate.createModule());
+    exe_mod.addAnonymousImport("lambda_spv", .{
+        .root_source_file = spv_file,
+    });
+    exe_mod.addLibraryPath(.{ .cwd_relative = vk_lib_dir });
+    exe_mod.linkSystemLibrary("vulkan-1", .{}); // Windows uses vulkan-1.lib
+
+    const exe = b.addExecutable(.{
+        .name = "gpu-lambda",
+        .root_module = exe_mod,
+    });
+    b.installArtifact(exe);
+
+    const run_cmd = b.addRunArtifact(exe);
+    const run_step = b.step("rungpu", "Run the GPU lambda interpreter");
+    run_step.dependOn(&run_cmd.step);
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+
+    buildGPU(b, target, optimize);
+
     const mod = b.addModule("turing3", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -40,9 +102,10 @@ pub fn build(b: *std.Build) void {
 
     run_cmd.step.dependOn(b.getInstallStep());
 
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    // if (b.args) |args| {
+    //     run_cmd.addArgs(args);
+    // }
+    run_cmd.addPassthruArgs();
 
     const testMod = b.addModule("test", .{
         .root_source_file = b.path("src/tests.zig"),

@@ -286,7 +286,7 @@ test "barebones: 2 * 2 = 4 and factorial(3) = 6" {
     // try std.testing.expectEqualStrings("/(/((2 (2 (2 (2 (2 (2 1))))))))", buf.items);
 }
 
-fn buildChurchNumeral(interp: *Interpreter, n: u32) !ExprId {
+pub fn buildChurchNumeral(interp: *Interpreter, n: u32) !ExprId {
     var body = try interp.addVar(1); // x
     const f = try interp.addVar(2); // f
     for (0..n) |_| {
@@ -369,6 +369,7 @@ test "exotic stress test: higher-order Ackermann A(2, 2) = 7, A(3, 1) = 13, A(3,
     //   ACK  = λm. m STEP SUCC                  -> (/((1 (//((1 2) (2 (//(2 1)))))) (///(2 ((3 2) 1)))))
     const ack_fn =
         "(/((1 (//((1 2) (2 (//(2 1)))))) (///(2 ((3 2) 1)))))";
+    //    /((1  //((1 2) (2  //(2 1))))    ///(2 ((3 2) 1)))
 
     const one = "//(2 1)";
     const two = "//(2 (2 1))";
